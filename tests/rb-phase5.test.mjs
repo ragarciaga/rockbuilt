@@ -204,6 +204,13 @@ test('G3: the feature PR needs the auditor and the security review, and only gat
   const d = await rbJson(root, ['merge-gate', '20', '--human-approved', '--dry-run'], { ghRunner: direct.runner });
   assert.match(JSON.stringify(d.json.reasons), /feature-provenance.*3333333 .*not a task PR merged by the gate/);
 
+  // The real merge comment carries the note marker on its first line (rockbuilt #91).
+  const marked = fakeGh();
+  seedFeature(marked, { commits: [{ sha: '1'.repeat(40), parents: ['0'.repeat(40)] }] });
+  marked.state.comments[11][0].body = `<!-- rockbuilt:note -->\n${marked.state.comments[11][0].body}`;
+  const mk = await rbJson(root, ['merge-gate', '20', '--human-approved', '--dry-run'], { ghRunner: marked.runner });
+  assert.equal(mk.code, 0, JSON.stringify(mk.json.reasons));
+
   const byHand = fakeGh();
   seedFeature(byHand, { commits: [{ sha: '1'.repeat(40), parents: ['0'.repeat(40)] }], gateComment: false });
   assert.match(JSON.stringify((await rbJson(root, ['merge-gate', '20', '--human-approved', '--dry-run'], { ghRunner: byHand.runner })).json.reasons), /#11 was merged into rb\/feature-01-budgets outside rb merge-gate/);

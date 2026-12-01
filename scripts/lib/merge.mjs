@@ -230,7 +230,9 @@ export function requiredReviews({ level, profile = 'full', userVisible = false, 
 // default branch (updating the feature branch). A direct push to the feature branch is refused.
 // A merge must be GitHub's own update of the branch (signed web-flow), so it carries no edits of
 // its own; a conflict resolved in GitHub's editor by a person is the known limit.
-const GATE_MERGED = /^Merged by `rb merge-gate`/;
+// `rb gh issue-comment` prefixes `<!-- rockbuilt:note -->` to a body without a marker, so the
+// gate's own merge comment starts on the second line (rockbuilt #91): match any line start.
+const GATE_MERGED = /^Merged by `rb merge-gate`/m;
 export function featureProvenance(c, view, branch, no) {
   const ref = view.head.ref;
   let commits;

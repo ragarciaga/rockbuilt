@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.2 (2026-12-01)
+
+- **Feature PRs can merge.** `rb merge-gate` refused every feature PR with
+  `feature-provenance: #<n> was merged into rb/feature-... outside rb merge-gate`, because it looked
+  for its own merge comment only at the start of the body, while `rb gh issue-comment` puts a
+  `<!-- rockbuilt:note -->` line first. The check now matches the line anywhere in the comment.
+  Found on the first feature review of a project (issue #91).
+
 ## 1.5.1 (2026-11-25)
 
 - **Updating a project from before 1.0 works as described.** `rb doctor` and the install skill told
