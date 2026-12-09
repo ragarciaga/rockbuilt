@@ -298,8 +298,12 @@ Bloque H, `/rb-attack` (modelo: lo que se hizo en Maysa Chart):
 
 - [ ] 7.1 Actualizar Doorcas, signal-engine, 2brain, maysa y 3d_brain (salta desde 0.9.0).
 - [ ] 7.2 Quitar las "reglas de velocidad" del CLAUDE.md de Doorcas, ya cubiertas por el harness.
-- [ ] 7.3 Medir dos semanas contra la línea base de la fase 0.
-- [ ] 7.4 `/rb-retro` y ajustes con la regla de retroceso.
+- [x] 7.3 Medir dos semanas contra la línea base de la fase 0. Hecho con datos parciales:
+      `evals/results/2026-12-09-field-1.5.md` (solo 2brain-logic y application-scoring-engine
+      están en 1.5.x).
+- [x] 7.4 `/rb-retro` y ajustes con la regla de retroceso. Ningún nivel supera su línea base;
+      sin cambios al harness (retro en el mismo archivo).
+- [ ] 7.5 Repetir 7.3 y 7.4 cuando los cuatro proyectos restantes lleven dos semanas en 1.5.x.
 
 ### Fase 8. Tracker en vivo (1.6.0)
 
@@ -452,4 +456,18 @@ de trail-blazer-flow v3.8.0). Va después de medir 1.0 a 1.5, porque se alimenta
   re-vendorizado a 1.5.1. Tarea programada para el 2026-12-09 (14:17, Bogotá) que mide 7.3 y corre
   7.4 en esta misma sesión. Documentación al día: tabla de comandos y archivos de la GUIA y el
   README con exploración, `/rb-attack`, `docs/research/` y `docs/security/`; etiquetas de DESIGN 21.
+- 2026-12-09: 7.3 y 7.4 hechos con datos parciales (`evals/results/2026-12-09-field-1.5.md`). En
+  1.5.x solo están 2brain-logic (desde el 2026-11-25, 4 PRs, quieto después) y
+  application-scoring-engine (proyecto nuevo de BFA, kickoff el 2026-12-01 en 1.5.1, 115 PRs en 9
+  días, `Feature review: on`). Doorcas, signal-engine y maysa siguen en 0.14.0 y 3d_brain en 0.9.0.
+  application-scoring-engine: nivel 3 en 54% de los PRs con nivel (línea base 52% a 87%);
+  devoluciones en nivel 2 34% (línea base 37% a 75%) y en nivel 3 72% (62% a 91%); 0 reversiones,
+  0 bugs escapados, 0 fallas del auditor; 17 merges por delegación. Intervenciones: 1,4 al día
+  contando decisiones reales (escalaciones y merges de tareas por palabra del dueño), 3,9 contando
+  como la línea base (Doorcas 20,8, signal-engine 8,4); la diferencia son tipos humanos por diseño
+  (specs, verify, kickoff) y PRs de contabilidad fusionados a mano. Regla de retroceso: ningún nivel
+  la activa y nadie tiene dos semanas de datos; sin cambios al harness. `field-baseline.mjs` ahora
+  agrupa por nivel y acepta `--since`. Entre medio, otra sesión publicó 1.5.2 (#91, #92: el gate no
+  reconocía su propio comentario de merge en la rama de funcionalidad). Siguiente: 7.1 y 7.2
+  (actualizar los cuatro proyectos) y 7.5.
 
