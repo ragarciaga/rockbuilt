@@ -1,6 +1,6 @@
 {
   "name": "rockbuilt",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "private": true,
   "type": "module",
   "description": "Rockbuilt harness: canonical skills and agents, rb CLI, guard hook and tests",
@@ -9,7 +9,7 @@
     "node": ">=20"
   },
   "bin": {
-    "rb": "bin/rb"
+    "rb": "cli/rb"
   },
   "scripts": {
     "test": "node --test"

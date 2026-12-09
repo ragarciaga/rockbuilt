@@ -2,7 +2,7 @@
 // kickbacks, reverts, escaped bugs and owner interventions from a dump of a project's GitHub data.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { baselineRepo, tierOf, toMarkdown } from '../evals/tools/field-baseline.mjs';
+import { baselineRepo, levelMarkdown, levelOf, tierOf, toMarkdown } from '../evals/tools/field-baseline.mjs';
 
 const status = (stage, outcome) => `<!-- rockbuilt:status stage=${stage} outcome=${outcome} head=abc -->`;
 
@@ -53,4 +53,25 @@ test('field baseline: the tier label wins over the body line', () => {
   assert.equal(tierOf({ labels: ['rb:tier-a'], body: '<!-- rockbuilt:tier C -->' }), 'A');
   assert.equal(tierOf({ labels: [], body: '<!-- rockbuilt:tier B -->\n<!-- rockbuilt:tier C -->' }), 'C');
   assert.equal(tierOf({ labels: [], body: '' }), null);
+});
+
+test('PLAN-1.0 7.3: levels (labels, tiers read as levels, the level line) and --since', () => {
+  assert.equal(levelOf({ labels: ['rb:level-2'], body: '<!-- rockbuilt:tier C -->' }), '2');
+  assert.equal(levelOf({ labels: ['rb:tier-a'], body: '' }), '1');
+  assert.equal(levelOf({ labels: [], body: '<!-- rockbuilt:level 3 -->' }), '3');
+  assert.equal(levelOf({ labels: [], body: '' }), null);
+  const r = baselineRepo(dump);
+  assert.deepEqual(r.levels, { 1: 0, 2: 1, 3: 1, none: 1 });
+  assert.deepEqual(r.byLevel[3].kickbacks, r.review.C.kickbacks);
+  const later = baselineRepo({
+    ...dump,
+    issues: dump.issues.map((i) => ({ ...i, created_at: i.number === 20 ? '2026-10-30T00:00:00Z' : '2026-11-03T00:00:00Z' })),
+    comments: dump.comments.map((c) => ({ ...c, created_at: '2026-11-01T09:00:00Z' })),
+  }, { since: '2026-11-02T00:00:00Z' });
+  assert.equal(later.merged, 2, 'only merges from the date');
+  assert.equal(later.interventions.escalations, 0, 'the escalation came before');
+  assert.equal(later.bugs, 1);
+  assert.throws(() => baselineRepo(dump, { since: '2026-11-02' }), /created_at/, 'undated issues are refused, never dropped');
+  assert.throws(() => baselineRepo({ prs: [], issues: [], comments: [] }, { since: '--md' }), /ISO date/);
+  assert.match(levelMarkdown({ 'o/r': r }), /\| o\/r \| 3 \| 1 \| 1 \| 1 \(100%\) \| 1 \| 0 \| 1 \| 1 \| 0 \|/);
 });
