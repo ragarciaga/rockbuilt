@@ -8,7 +8,7 @@ curso, y al terminar marca lo hecho y agrega una línea en la bitácora del fina
 trivial, menos interrupciones al dueño, specs que no dejen huecos, y el ciclo completo solo donde
 están los defectos graves. Si algo queda mal, se ajusta con la regla de retroceso (sección 3).
 
-**Estado.** Versión en `main`: 1.5.1. Fase en curso: **7 (despliegue y medición)**. Ver la tabla de fases.
+**Estado.** Versión en `main`: 1.5.3. Fase en curso: **7 (despliegue y medición)**. Ver la tabla de fases.
 
 ## Cómo arrancar una sesión nueva
 
@@ -472,4 +472,7 @@ de trail-blazer-flow v3.8.0). Va después de medir 1.0 a 1.5, porque se alimenta
   agrupa por nivel y acepta `--since`. Entre medio, otra sesión publicó 1.5.2 (#91, #92: el gate no
   reconocía su propio comentario de merge en la rama de funcionalidad). Siguiente: 7.1 y 7.2
   (actualizar los cuatro proyectos) y 7.5.
+- 2026-12-09: la CI del PR de la medición quedó en rojo por Claude Code 2.1.340: `claude plugin
+  validate --strict` ahora falla con archivos en `bin/` (claude.ai rechaza ese plugin). 1.5.3 mueve
+  los envoltorios de `rb` a `cli/`; ningún skill usa `rb` del PATH (DESIGN 3.3). Va en el mismo PR.
 

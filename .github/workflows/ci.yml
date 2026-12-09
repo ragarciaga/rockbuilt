@@ -24,10 +24,10 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Unit tests (guard hook, rb CLI, selfcheck)
         run: npm test
-      - name: rb help works through bin/ on this OS
+      - name: rb help works through cli/ on this OS
         shell: bash
         run: |
-          export PATH="$PWD/bin:$PATH"
+          export PATH="$PWD/cli:$PATH"
           rb help
       - name: Vendor the harness into a fresh repo and run the vendored rb
         shell: bash

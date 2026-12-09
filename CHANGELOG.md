@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.3 (2026-12-09)
+
+- **The plugin passes the official validator again.** Claude Code 2.1.340 warns that claude.ai
+  refuses a plugin with files in `bin/`, and `claude plugin validate --strict` turned that into an
+  error in CI. The `rb` wrappers moved to `cli/`. Nothing changes in your projects: skills always
+  run `node tools/rockbuilt/rb.mjs`, never `rb` from the PATH.
+- The field measurement tool (`evals/tools/field-baseline.mjs`) groups by review level and accepts
+  `--since` (PLAN-1.0 7.3).
+
 ## 1.5.2 (2026-12-01)
 
 - **Feature PRs can merge.** `rb merge-gate` refused every feature PR with

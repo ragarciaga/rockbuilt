@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Wrapper so `rb` works from the Bash PATH on Windows Git Bash, macOS and Linux.
-// bin/package.json pins this file to CommonJS: extensionless ESM entry points fail on older Node 20.x,
+// cli/package.json pins this file to CommonJS: extensionless ESM entry points fail on older Node 20.x,
 // so it uses dynamic import() and locates itself via argv[1] (realpath follows PATH symlinks).
 Promise.all([import('node:fs'), import('node:path'), import('node:url')]).then(async ([fs, path, url]) => {
   const self = fs.realpathSync(process.argv[1]);

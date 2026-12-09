@@ -13,7 +13,7 @@ import { coverage, parseRequirements, parseTasks, taskProblems } from '../script
 import { aggregate, renderTable } from '../scripts/lib/timing.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const RB_BIN = path.join(HERE, '..', 'bin', 'rb');
+const RB_BIN = path.join(HERE, '..', 'cli', 'rb');
 const temps = [];
 after(() => { for (const t of temps) rmSync(t, { recursive: true, force: true }); });
 
@@ -662,7 +662,7 @@ test('help, unknown command, and --json errors', async () => {
   assert.match(JSON.parse(e.out).error, /tasks\.md not found/);
 });
 
-test('bin/rb runs as a process', () => {
+test('cli/rb runs as a process', () => {
   const root = makeRepo();
   const r = spawnSync(process.execPath, [RB_BIN, 'verify-cmds', 'Setup'], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
