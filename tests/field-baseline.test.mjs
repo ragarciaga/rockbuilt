@@ -71,5 +71,7 @@ test('PLAN-1.0 7.3: levels (labels, tiers read as levels, the level line) and --
   assert.equal(later.merged, 2, 'only merges from the date');
   assert.equal(later.interventions.escalations, 0, 'the escalation came before');
   assert.equal(later.bugs, 1);
+  assert.throws(() => baselineRepo(dump, { since: '2026-11-02' }), /created_at/, 'undated issues are refused, never dropped');
+  assert.throws(() => baselineRepo({ prs: [], issues: [], comments: [] }, { since: '--md' }), /ISO date/);
   assert.match(levelMarkdown({ 'o/r': r }), /\| o\/r \| 3 \| 1 \| 1 \| 1 \(100%\) \| 1 \| 0 \| 1 \| 1 \| 0 \|/);
 });

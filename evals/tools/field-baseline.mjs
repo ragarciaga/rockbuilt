@@ -11,8 +11,9 @@
 // accounts) and never committed, because it holds client issue and PR text. Shape:
 //   { "<owner>/<repo>": {
 //       "prs":      [{ number, title, body, created_at, merged_at, head, labels: [name] }],
-//       "issues":   [{ number, title, body, labels: [name], is_pr }],
+//       "issues":   [{ number, title, body, labels: [name], is_pr, created_at }],
 //       "comments": [{ issue, body, created_at, user }] } }
+// With --since, every issue and comment needs created_at (the script refuses a dump without it).
 // "comments" is the repo-wide issue comment list (GET /repos/{o}/{r}/issues/comments), so PR
 // comments are included.
 //
@@ -63,6 +64,11 @@ function emptyBucket() {
 }
 
 export function baselineRepo(data, { since = null } = {}) {
+  if (since != null) {
+    if (!/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/.test(String(since))) throw new Error(`--since needs an ISO date, got ${since}`);
+    const undated = [...data.issues, ...data.comments].filter((x) => !x.created_at).length;
+    if (undated) throw new Error(`--since needs created_at on every issue and comment; ${undated} have none`);
+  }
   const from = (iso) => !since || String(iso || '') >= since;
   const byIssue = new Map();
   for (const c of data.comments) {
@@ -186,7 +192,7 @@ export function toMarkdown(b) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2];
   if (!file || file === '--help') {
-    console.log('Usage: node evals/tools/field-baseline.mjs <dump.json> [--md]');
+    console.log('Usage: node evals/tools/field-baseline.mjs <dump.json> [--md] [--since <ISO date>]');
     process.exit(file ? 0 : 1);
   }
   const si = process.argv.indexOf('--since');
