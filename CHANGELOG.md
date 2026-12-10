@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.0 (2026-12-10)
+
+CI that costs less without checking less (issues #95 to #99; DESIGN 35).
+
+- **E2E runs once per feature.** A task PR into `rb/feature-*` runs Setup and Verification
+  (typecheck, lint, tests, build) but not E2E; the feature PR, the only one that reaches the
+  default branch, runs it. `rb merge-gate` requires `rockbuilt-e2e` only on PRs whose diff needs
+  it, computed from GitHub's file list and the rules at the base, never from what CI reports.
+- **Docs-only PRs pass a short check.** Docs and bookkeeping (tasks.md, progress.md, LESSONS.md)
+  get the secret scan only. `CI scope: full` in the AGENTS.md header turns this off.
+- **No CI on the default branch after each merge.** The gate already merges only a head that passed
+  and is up to date with its base. A full run on demand: Actions, rockbuilt-ci, Run workflow.
+- **Fewer, shorter jobs.** The E2E plan is a step of `rockbuilt-ci` (two jobs per run instead of
+  four), and the Playwright system libraries install only when Chromium cannot start without them.
+- **Your own runner, if you want it.** CI stays on GitHub Actions runners by default. A private
+  repo can run it on its own runner (Railway or a Docker server) by setting the Actions variable
+  `RB_RUNS_ON`: same checks, no Actions minutes. Public repos and fork PRs always use GitHub's
+  runners. `docs/RUNNER.md` and `runner/` have the setup; `rb doctor` reports which one is in use.
+- New: `rb ci-scope`.
+
+On the project that reported it (285 runs in 9 days), about 65% of the billed minutes would not
+have run. Updating: `rb vendor` replaces `rockbuilt-ci.yml`; the first PR that brings 1.6.0 runs
+the full pipeline because its base has no `ci-scope` yet.
+
 ## 1.5.3 (2026-12-09)
 
 - **The plugin passes the official validator again.** Claude Code 2.1.340 warns that claude.ai

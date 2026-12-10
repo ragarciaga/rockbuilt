@@ -286,6 +286,25 @@ fusiona mientras la tenga; quítala cuando quieras que siga. Un comentario en el
 El CI corre con la versión de Node que fije el proyecto en `.nvmrc` o `.node-version` (si no hay
 ninguno, Node 22), la misma que usas en tu computador.
 
+No todos los PRs corren lo mismo (desde 1.6.0):
+
+- **Solo documentación** (`docs/`, README, CHANGELOG, y el registro: tasks.md, progress.md,
+  LESSONS.md): solo el escaneo de secretos.
+- **Tarea hacia una rama de funcionalidad** (`Feature review: on`): Setup y Verification, sin E2E.
+  El E2E corre una vez, en el PR de la funcionalidad hacia `main`.
+- **Todo lo demás:** el pipeline completo, con E2E si el proyecto lo tiene.
+
+El alcance lo calculan el CI y el merge gate cada uno por su lado, con las reglas de la base del PR,
+así que un PR no puede saltarse sus propias pruebas. Si prefieres que todo corra siempre, pon
+`CI scope: full` en el encabezado de `AGENTS.md`. Después de un merge, `main` no vuelve a correr el
+CI (el gate solo fusiona lo que ya pasó); si quieres una corrida completa, Actions, rockbuilt-ci,
+Run workflow.
+
+Por defecto el CI corre en los runners de GitHub Actions. En un repo privado eso gasta minutos de
+Actions; si prefieres, puede correr en un runner propio (Railway o un servidor con Docker), con las
+mismas verificaciones y sin gastar minutos: [RUNNER.md](RUNNER.md). `rb doctor` dice cuál se está
+usando.
+
 Solo hay un camino para fusionar: `rb merge-gate`. Fusiona si el nivel de la etiqueta no es menor al del diff
 real (con las reglas de `AGENTS.md` leídas desde la base del PR), la CI (`rockbuilt-ci`, y
 `rockbuilt-e2e` si el proyecto tiene pruebas E2E) está en verde, las revisiones que pide el nivel
@@ -521,7 +540,8 @@ Antes de cotizar con estas cifras, calibra: lleva tus horas a mano una semana y 
 - Rockbuilt y las rutinas usan tu plan de Claude, sin cobro aparte.
 - GitHub Actions en repos privados del plan Free: 2.000 minutos gratis al mes. Si se acaban,
   Actions se detiene y no hay cobro, salvo que hayas puesto un límite de gasto y un medio de
-  pago. `rb doctor` te avisa.
+  pago. Si la cuota no alcanza, el CI puede correr en un runner propio sin gastar minutos
+  ([RUNNER.md](RUNNER.md)).
 - Cualquier gasto nuevo te lo pregunta primero, con un estimado.
 
 ## Problemas comunes

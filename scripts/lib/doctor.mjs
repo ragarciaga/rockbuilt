@@ -290,6 +290,7 @@ function checkGithub(root, status, client) {
   } catch (e) {
     out.push(warn('branch cleanup', `could not read repo settings (${e.message})`));
   }
+  out.push(checkRunner(c));
   try {
     const missing = ops.missingLabels(c);
     out.push(missing.length ? warn('labels', `missing: ${missing.join(', ')}; run \`rb labels\``) : pass('labels', 'all rb:* labels present'));
@@ -303,6 +304,32 @@ function checkGithub(root, status, client) {
     out.push(warn('control issue', `could not check (${e.message})`));
   }
   return out;
+}
+
+// DESIGN 35: CI runs on GitHub's runners unless the Actions variable RB_RUNS_ON names the label
+// of the project's own runner. The workflow ignores it on a public repo and for fork PRs.
+export const RUNNER_GUIDE = 'https://github.com/ragarciaga/rockbuilt/blob/main/docs/RUNNER.md';
+function checkRunner(c) {
+  let label = null;
+  let priv = null;
+  try {
+    label = ops.actionsVariable(c, 'RB_RUNS_ON');
+    priv = ops.repoInfo(c).private;
+  } catch (e) {
+    return warn('CI runner', `could not read the RB_RUNS_ON variable (${e.message}); CI uses GitHub's runners unless it is set`);
+  }
+  if (!label) return pass('CI runner', `GitHub-hosted (default). A private repo can run CI on its own runner instead, with the same checks and no Actions minutes: ${RUNNER_GUIDE}`);
+  if (!priv) return warn('CI runner', `RB_RUNS_ON=${label} is set but the repo is public: the workflow ignores it and uses GitHub's runners (free for public repos), because anyone's pull request would run on your machine. Delete the variable`);
+  let list;
+  try {
+    list = ops.runners(c);
+  } catch (e) {
+    return warn('CI runner', `RB_RUNS_ON=${label}; could not list the repo's runners (${e.message}; needs admin). If no runner with that label is online, CI waits in the queue and nothing merges`);
+  }
+  const match = list.filter((r) => r.labels.includes(label));
+  const online = match.filter((r) => r.status === 'online');
+  if (online.length) return pass('CI runner', `self-hosted: ${online.length} runner(s) with label ${label} online (${online.map((r) => r.name).join(', ')})`);
+  return warn('CI runner', `RB_RUNS_ON=${label} but no runner with that label is online${match.length ? ` (${match.length} offline)` : ''}: CI jobs wait in the queue and nothing merges. Start the runner (${RUNNER_GUIDE}) or delete the variable to go back to GitHub's runners`);
 }
 
 export function runDoctor(cwd, { ghStatusFn = ghStatus, gh = null } = {}) {

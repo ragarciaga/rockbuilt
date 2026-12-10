@@ -1544,3 +1544,48 @@ per-PR security reviewer reads diffs; none of these were in a diff.
    issue; `Launch: live` and unreadable dates were silent. Kept as a known limit: the CLI cannot
    prove who recorded a scope (section 13).
 
+
+## 35. CI scope and the runner (1.6.0)
+
+Evidence: application-scoring-engine (1.5.x, `Profile: full`, `Feature review: on`, E2E with one
+shard), Dec 1 to 10, 2026: 285 `rockbuilt-ci` runs, about 1,800 billed minutes for 1,017 minutes
+of real job time, 87% of the organization's 2,000 included minutes in 9 days. By kind: 95 pushes
+to `main` after a merge, 64 bookkeeping runs (19 PRs), 42 task PRs to `main`, 24 task PRs into
+`rb/feature-*`, 18 feature PR runs, 22 spec and verify runs, 20 others (issues #95 to #99).
+Feature review had consolidated the reviews of a feature, never its CI.
+
+1. **Scope.** `rb ci-scope` (`scripts/lib/ciscope.mjs`) classifies a pull request as `docs` (every
+   path is `docs/**` except `docs/rockbuilt/**`, root `README.md` or `CHANGELOG.md`, or a
+   bookkeeping file: secret scan only), `fast` (a task `rb/*` into `rb/feature-*`: Setup and
+   Verification, no E2E) or `full` (everything, E2E when AGENTS.md has `## E2E`). Anything else,
+   a push, a manual run or an empty file list is `full`. `CI scope: full` in the AGENTS.md header
+   turns the docs and fast paths off.
+2. **Nobody shrinks their own checks.** The workflow runs the classifier and reads AGENTS.md from
+   the base commit (`git archive origin/<base> tools/rockbuilt`); a base without `ci-scope` runs
+   everything. `rb merge-gate` requires `rockbuilt-e2e` only when the scope it computes from
+   GitHub's file list, with the rules at the base, is `full`; an unreadable list means `full`.
+   A feature PR is always `full`: E2E runs once, on what reaches the default branch.
+3. **Jobs (#95).** The E2E plan is a step of `rockbuilt-ci` (job outputs `scope`, `e2e`, `total`,
+   `shards`, `node`, `runner`). With one shard `rockbuilt-e2e` runs the suite itself; with more,
+   shard jobs run and `rockbuilt-e2e` checks them. E2E starts after `rockbuilt-ci` (one or two
+   more minutes of wall time). A skipped `rockbuilt-e2e` is a scope without E2E; branch protection
+   counts it as passing and the gate decides on its own.
+4. **No run on the default branch after a merge (#97).** `push` triggers only `rb/queue-*`; a
+   manual `workflow_dispatch` runs everything. The default branch is guaranteed by the gate's rule
+   that a PR is up to date with its base (or behind only on bookkeeping, section 8.3), not by a
+   post-merge run.
+5. **Playwright (#98, part 1).** The browser stays cached; the system libraries are installed only
+   when Chromium cannot start without them (`RB_PW_PROBE`). The opt-in E2E path filter (part 2)
+   is not built: it trades coverage for minutes.
+6. **Runner.** GitHub-hosted (`ubuntu-latest`) by default. A private repo may set the Actions
+   variable `RB_RUNS_ON` to its own runner's label; public repos and pull requests from forks always
+   use GitHub's runners, because a stranger's PR would run on the owner's machine. The gate is
+   unchanged: a self-hosted runner's check runs also come from the `github-actions` app.
+   `runner/` holds an ephemeral, sudo-less image that drops its registration token before the
+   job; `docs/RUNNER.md` covers Railway and a Docker server. `rb doctor` reports the runner mode,
+   warns about the variable on a public repo and about a label with no runner online (jobs would
+   wait and nothing would merge). Kickoff, adopt and the install update tell the user the default
+   once, without asking.
+7. **Not done.** Bookkeeping still pushes after every item (durability, section 17); with the docs
+   scope each of those runs is one short job. Draft PRs were considered and dropped: task PRs open
+   only after their reviews pass, so there is no review churn to skip.

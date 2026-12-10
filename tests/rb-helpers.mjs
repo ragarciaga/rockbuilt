@@ -266,6 +266,11 @@ export function handle(s, method, fullPath, body) {
     if (!(key in s.contents)) return err(404, 'Not Found');
     return ok({ type: 'file', encoding: 'base64', sha: `blob-${Buffer.from(String(s.contents[key])).toString('hex').slice(0, 16)}`, content: Buffer.from(s.contents[key]).toString('base64') });
   }
+  if ((m = r.match(/^actions\/variables\/([^/?]+)$/)) && method === 'GET') {
+    const v = (s.variables || {})[decodeURIComponent(m[1])];
+    return v == null ? err(404, 'Not Found') : ok({ name: m[1], value: v });
+  }
+  if (r.startsWith('actions/runners') && method === 'GET') return ok({ total_count: (s.runners || []).length, runners: (s.runners || []).map((x) => ({ name: x.name, status: x.status, busy: false, labels: x.labels.map((name) => ({ name })) })) });
   return err(404, `Not Found: ${method} ${r}`);
 }
 

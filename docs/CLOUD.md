@@ -269,7 +269,10 @@ cuando hay E2E), sin la regla de "rama al día", que bloquearía la cola de merg
 - **GitHub Actions** (donde corre `rockbuilt-ci`): en repos privados del plan Free tienes 2.000
   minutos al mes gratis. Si se acaban, Actions se detiene hasta el mes siguiente y no hay cobro,
   a menos que hayas configurado un límite de gasto y un medio de pago. Sin CI no hay merges
-  automáticos (el gate exige `rockbuilt-ci`); `rb doctor` te avisa.
+  automáticos (el gate exige `rockbuilt-ci`); `rb doctor` te avisa. Desde 1.6.0 los PRs de
+  registro y de documentación pasan con un chequeo corto y el E2E corre una vez por
+  funcionalidad. Si aun así la cuota no alcanza, el CI puede correr en un runner propio:
+  [RUNNER.md](RUNNER.md).
 - **APIs y servicios pagos:** siempre te preguntan primero. Cualquier cambio que pueda costar
   plata pide tu aprobación con un estimado; las pruebas usan mocks.
 

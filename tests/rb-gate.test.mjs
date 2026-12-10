@@ -1121,3 +1121,42 @@ test('merge-gate (#43): no carry from a reviewed head GitHub cannot compare, or 
   r = await run({ [OLD]: [{ ...app, status: 'modified', patch: '@@ -1,2 +1,3 @@\n a\n+task\n b' }], [HEAD]: [{ ...app, status: 'modified', sha: 'blob-app-2', patch: '@@ -5,2 +5,3 @@\n a\n+task\n b' }] });
   assert.equal(r.code, 0, JSON.stringify(r.json.reasons));
 });
+
+test('merge-gate: a docs-only task needs no rockbuilt-e2e; code to main still does (DESIGN 35)', async () => {
+  const root = repoWith({ 'AGENTS.md': `${AGENTS}\n## E2E\n\`\`\`bash\nnpm run test:e2e\n\`\`\`\n`, 'src/app.js': 'export const a = 1;\n' });
+  sh(root, 'git', ['remote', 'add', 'origin', `https://github.com/${REPO}.git`]);
+  const gh = fakeGh();
+  seed(gh, { files: [{ filename: 'docs/guide.md', status: 'modified', additions: 1, deletions: 0, patch: '@@\n+text' }] });
+  await locked(root, gh);
+  let r = await gate(root, gh, ['--run', 'run-1', '--dry-run']);
+  assert.ok(!reasonRules(r).includes('e2e'), JSON.stringify(r.json.reasons));
+  const code = fakeGh();
+  seed(code, { files: [{ filename: 'docs/guide.md', status: 'modified', additions: 1, deletions: 0, patch: '@@\n+text' }, { filename: 'src/app.test.js', status: 'added', additions: 1, deletions: 0, patch: '@@\n+t' }] });
+  await locked(root, code);
+  r = await gate(root, code, ['--run', 'run-1', '--dry-run']);
+  assert.ok(reasonRules(r).includes('e2e'), 'one code file makes it full');
+});
+
+test('doctor: CI runner is GitHub-hosted by default; a self-hosted label needs a private repo and an online runner (DESIGN 35)', async () => {
+  const root = project();
+  const gh = fakeGh();
+  const runner = async () => Object.fromEntries((await rbJson(root, ['doctor'], { ghRunner: gh.runner })).json.checks.map((c) => [c.name, c]))['CI runner'];
+  let c = await runner();
+  assert.equal(c.status, 'PASS');
+  assert.match(c.detail, /GitHub-hosted \(default\).*docs\/RUNNER\.md/);
+  gh.state.variables = { RB_RUNS_ON: 'rb-runner' };
+  gh.state.public = true;
+  c = await runner();
+  assert.equal(c.status, 'WARN');
+  assert.match(c.detail, /public: the workflow ignores it/);
+  gh.state.public = false;
+  c = await runner();
+  assert.equal(c.status, 'WARN');
+  assert.match(c.detail, /no runner with that label is online/);
+  gh.state.runners = [{ name: 'hetzner-1', status: 'offline', labels: ['self-hosted', 'rb-runner'] }];
+  assert.match((await runner()).detail, /\(1 offline\)/);
+  gh.state.runners.push({ name: 'railway-1', status: 'online', labels: ['self-hosted', 'rb-runner'] });
+  c = await runner();
+  assert.equal(c.status, 'PASS');
+  assert.match(c.detail, /1 runner\(s\) with label rb-runner online \(railway-1\)/);
+});

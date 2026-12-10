@@ -16,6 +16,7 @@ import { inventoryProblems } from './inventory.mjs';
 import { ensureControl } from './control.mjs';
 import { CliError, git, now, sleepMs } from './util.mjs';
 import { matchAny } from './glob.mjs';
+import { ciScope } from './ciscope.mjs';
 
 const BLOCKING_LABELS = ['rb:needs-human', 'rb:blocked', 'rb:hold'];
 const LEVEL_OF_TIER = { A: 1, B: 2, C: 3 };
@@ -26,15 +27,30 @@ export const CI_CHECK = 'rockbuilt-ci';
 
 // The CI evidence must be a check run created by GitHub Actions and concluded success. A commit status
 // with the same name proves nothing: any token with repo access can post one.
-// With an `## E2E` section the `rockbuilt-e2e` check must exist and pass: since E2E runs in shards
-// behind a plan job, its check runs appear late, and "every present check is green" alone could
-// be read before they exist.
+// With an `## E2E` section the `rockbuilt-e2e` check must exist and pass: since E2E runs after
+// rockbuilt-ci (and in shards), its check runs appear late, and "every present check is green"
+// alone could be read before they exist. DESIGN 35: required only when the PR's own scope needs
+// E2E (what reaches the default branch with code), computed here from GitHub's file list, never
+// from what CI reports: a task into a feature branch and a docs-only diff skip it.
 export const E2E_CHECK = 'rockbuilt-e2e';
 function e2eRequired(root, checks, no, baseText = null) {
   const text = baseText ?? readContract(root).text;
   if (!/^##\s+E2E\s*$/m.test(text || '')) return;
   const ok = checks.some((x) => x.name === E2E_CHECK && x.source === 'check-run' && x.app === 'github-actions' && x.status === 'completed' && x.conclusion === 'success');
   if (!ok) no('e2e', `no successful ${E2E_CHECK} check run on the head (AGENTS.md has ## E2E)`);
+}
+
+// True unless the PR's scope is docs or fast (DESIGN 35). Any doubt (files unreadable, a bad
+// `CI scope` value) means E2E is required.
+function e2eNeeded(root, c, view, baseText) {
+  try {
+    const files = ops.prFiles(c, view.number).flatMap((f) => [f.path, f.previous_path].filter(Boolean));
+    const contract = baseText ?? readContract(root).text ?? '';
+    const s = ciScope({ files, base: view.base && view.base.ref, head: view.head && view.head.ref, contract });
+    return s.scope === 'full';
+  } catch {
+    return true;
+  }
 }
 
 export function ciPassed(checks) {
@@ -601,7 +617,7 @@ export function evaluateGate(root, c, pr, { run = null, humanApproved = false, d
     no('checks', `could not read checks: ${e.message}`);
   }
   if (!ciPassed(checks)) no('ci', `no successful ${CI_CHECK} check run from GitHub Actions on ${String(head).slice(0, 7)}: no CI, no automatic merge`);
-  e2eRequired(root, checks, no, baseContract);
+  if (e2eNeeded(root, c, view, baseContract)) e2eRequired(root, checks, no, baseContract);
   for (const x of checks) {
     if (x.status !== 'completed') no('checks', `${x.name} is ${x.status}`);
     else if (!OK_CONCLUSIONS.includes(x.conclusion)) no('checks', `${x.name} concluded ${x.conclusion}`);

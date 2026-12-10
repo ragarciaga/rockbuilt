@@ -118,7 +118,10 @@ merges `.claude/settings.json` and MCP JSON. Report created, merged and skipped 
 rules in `Bash(cmd *)` style for every tool the repo's Verification and Setup commands use
 beyond npm (for example `Bash(uv *)`, `Bash(pytest *)`, `Bash(go *)`, `Bash(make *)`):
 subagents and routines cannot answer permission prompts. If the repo already has CI, keep it;
-`rockbuilt-ci` runs alongside, and the merge gate requires it.
+`rockbuilt-ci` runs alongside, and the merge gate requires it. Tell the user once (DESIGN 35):
+`rockbuilt-ci` runs on GitHub Actions runners by default; on a private repo that spends Actions
+minutes, and they can move it to their own runner with the same checks (docs/RUNNER.md in the
+Rockbuilt repo). Not a question: the default stays until they change it.
 
 ## Step 4: Baseline ratchet
 

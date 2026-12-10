@@ -292,3 +292,30 @@ test('G2: rb calibration --issue keeps the history on the task issue, so a new s
   const show = await rbJson(root, ['calibration', 'show', 'T8', '--issue', '3'], io);
   assert.equal(show.json.iterations, 2);
 });
+
+// DESIGN 35 (rockbuilt #99): E2E runs once, on what reaches the default branch.
+test('ci scope: a task into a feature branch merges without rockbuilt-e2e; the feature PR and a task to main need it', async () => {
+  const root = project();
+  const e2e = (header = '') => `${AGENTS(header)}\n## E2E\n\`\`\`bash\nnpm run test:e2e\n\`\`\`\n`;
+  const gh = fakeGh();
+  seedTask(gh, { base: 'rb/feature-01-budgets' });
+  gh.state.contents['main:AGENTS.md'] = e2e('Feature review: on\n');
+  let r = await gate(root, gh);
+  assert.equal(r.code, 0, JSON.stringify(r.json.reasons));
+  const feature = fakeGh();
+  seedFeature(feature, { commits: [{ sha: '1'.repeat(40), parents: ['0'.repeat(40)] }] });
+  feature.state.contents[`${'b'.repeat(40)}:AGENTS.md`] = e2e('Feature review: on\n');
+  r = await rbJson(root, ['merge-gate', '20', '--human-approved', '--dry-run'], { ghRunner: feature.runner });
+  assert.ok(rules(r).includes('e2e'), JSON.stringify(r.json.reasons));
+  // `CI scope: full` in the default branch rules: the task needs E2E too.
+  const strict = fakeGh();
+  seedTask(strict, { base: 'rb/feature-01-budgets' });
+  strict.state.contents['main:AGENTS.md'] = e2e('Feature review: on\nCI scope: full\n');
+  assert.ok(rules(await gate(root, strict)).includes('e2e'));
+  // No file read: E2E is required.
+  const blind = fakeGh();
+  seedTask(blind, { base: 'rb/feature-01-budgets' });
+  blind.state.contents['main:AGENTS.md'] = e2e('Feature review: on\n');
+  blind.state.files[10] = [];
+  assert.ok(rules(await gate(root, blind)).includes('e2e'));
+});
