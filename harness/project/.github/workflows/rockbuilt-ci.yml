@@ -1,7 +1,10 @@
 # Rockbuilt CI (harness-owned; updated by `rb vendor`). The job name `rockbuilt-ci` is required by
 # `rb merge-gate`: without a green run of it on the PR head, nothing merges automatically.
 # Commands come from AGENTS.md (## Setup, ## Verification, ## E2E) through the rb CLI.
-# If the default branch is not main or master, add it under push.branches.
+# Scope (DESIGN 35): docs-only changes pass a secret scan only, a task into rb/feature-* skips E2E
+# (its feature PR runs it once), everything else runs in full. GitHub-hosted runners by default; a
+# private repo may run on its own runner (Actions variable RB_RUNS_ON,
+# https://github.com/ragarciaga/rockbuilt/blob/main/docs/RUNNER.md).
 name: rockbuilt-ci
 
 on:
@@ -9,8 +12,12 @@ on:
     # No labeled/unlabeled: label changes would re-run (and cancel) CI on every rb:* label the harness sets.
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-    # rb/queue-* : the merge queue (rb queue build) tests several PRs merged together once.
-    branches: [main, master, 'rb/queue-*']
+    # rb/queue-* : the merge queue (rb queue build) tests several PRs merged together once. The
+    # default branch is not re-tested after each merge (rockbuilt #97): the gate merges only a head
+    # that passed and is up to date with the base (or behind only on bookkeeping).
+    branches: ['rb/queue-*']
+  # A full run on demand (Actions, rockbuilt-ci, Run workflow), for example on the default branch.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,12 +48,29 @@ env:
     const hit = files.filter((f) => re.test(f) && f !== '.claude/LESSONS.md');
     for (const f of hit) console.log('::warning file=' + f + '::harness file changed by an rb/* branch: level 3, the human reviews and merges');
     console.log(hit.length ? hit.length + ' harness file(s) changed; this PR is level 3.' : 'No harness files changed.');
+  # Exits 0 when Chromium starts with the libraries already on the machine (rockbuilt #98: the apt
+  # install of --with-deps took 205 of 287 E2E minutes, with the browser itself cached).
+  RB_PW_PROBE: |
+    let pw = null;
+    for (const n of ['playwright', '@playwright/test', 'playwright-core']) { try { pw = require(n); break; } catch {} }
+    if (!pw || !pw.chromium) process.exit(1);
+    pw.chromium.launch().then((b) => b.close()).then(() => process.exit(0), (e) => { console.log(String(e.message).split('\n')[0]); process.exit(1); });
 
 jobs:
   rockbuilt-ci:
     name: rockbuilt-ci
-    runs-on: ubuntu-latest
+    # GitHub-hosted (ubuntu-latest) unless the Actions variable RB_RUNS_ON names the label of the
+    # project's own runner. Public repos and pull requests from forks always run on GitHub's
+    # runners: on a self-hosted runner a stranger's pull request would run code on your machine.
+    runs-on: ${{ (vars.RB_RUNS_ON != '' && github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && vars.RB_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 20
+    outputs:
+      node: ${{ steps.node.outputs.version }}
+      runner: ${{ (vars.RB_RUNS_ON != '' && github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && vars.RB_RUNS_ON || 'ubuntu-latest' }}
+      scope: ${{ steps.scope.outputs.scope }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+      total: ${{ steps.scope.outputs.total }}
+      shards: ${{ steps.scope.outputs.shards }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -76,8 +100,35 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ steps.node.outputs.version }}
-          # setup-node's npm cache needs a lockfile; projects without one (pnpm, Python, new repos) skip it.
-          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      # docs, fast or full, and the E2E plan (rockbuilt #95, #96, #99). On a pull request the
+      # classifier and the rules come from the BASE commit, so a PR cannot shrink its own checks; the
+      # merge gate computes the same scope from GitHub's file list. A base harness older than
+      # ci-scope (the PR that vendors it) runs everything.
+      - name: Scope
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          out="$RUNNER_TEMP/rb-scope.txt"
+          if [ "$EVENT" = "pull_request" ]; then
+            base_rb="$RUNNER_TEMP/rb-base"
+            rm -rf "$base_rb" && mkdir -p "$base_rb"
+            if git archive "origin/$BASE_REF" tools/rockbuilt | tar -x -C "$base_rb" \
+              && node "$base_rb/tools/rockbuilt/rb.mjs" ci-scope --base-ref "origin/$BASE_REF" --base "$BASE_REF" --head "$HEAD_REF" > "$out"; then
+              :
+            else
+              echo "::notice::the base branch has no rb ci-scope yet: full pipeline"
+              { echo "scope=full"; node tools/rockbuilt/rb.mjs e2e-plan | sed -e 's/^has=/e2e=/'; echo "reason=base harness without ci-scope"; } > "$out"
+            fi
+          else
+            node tools/rockbuilt/rb.mjs ci-scope > "$out"
+          fi
+          cat "$out"
+          cat "$out" >> "$GITHUB_OUTPUT"
 
       - name: Harness files
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'rb/')
@@ -93,10 +144,23 @@ jobs:
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
           GITLEAKS_ENABLE_COMMENTS: false
 
+      - name: Docs only
+        if: steps.scope.outputs.scope == 'docs'
+        run: echo "Only documentation or bookkeeping changed; Setup, Verification and E2E do not apply"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.scope.outputs.scope != 'docs'
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          # setup-node's npm cache needs a lockfile; projects without one (pnpm, Python, new repos) skip it.
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
       - name: Setup
+        if: steps.scope.outputs.scope != 'docs'
         run: node tools/rockbuilt/rb.mjs verify-cmds Setup | node -e "$RB_RUN"
 
       - name: Verification
+        if: steps.scope.outputs.scope != 'docs'
         shell: bash
         run: |
           if [ -s docs/rockbuilt/known-failures.json ]; then
@@ -105,88 +169,27 @@ jobs:
             node tools/rockbuilt/rb.mjs verify-cmds Verification | node -e "$RB_RUN"
           fi
 
-  # E2E in shards (AGENTS.md header `E2E shards: <1-8>`, default 1). The plan job reads AGENTS.md,
-  # each shard runs `--shard=i/n` of the Playwright suite on its own runner with its own timeout, and
-  # the `rockbuilt-e2e` job keeps the single check name projects and branch protection expect: it is
-  # green only when every shard is green (or when there is no ## E2E section).
-  rockbuilt-e2e-plan:
-    name: rockbuilt-e2e-plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      has: ${{ steps.plan.outputs.has }}
-      total: ${{ steps.plan.outputs.total }}
-      shards: ${{ steps.plan.outputs.shards }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      # Node version: the first non-comment line of the project's .nvmrc or .node-version, otherwise
-      # 22. The harness itself needs Node 20 or newer: an older pin runs on 22, with a warning.
-      - name: Node version
-        id: node
-        shell: bash
-        run: |
-          v=22
-          for f in .nvmrc .node-version; do
-            if [ -s "$f" ]; then
-              line="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$f" | grep -m1 -v '^$' || true)"
-              if [ -n "$line" ]; then v="${line#v}"; fi
-              break
-            fi
-          done
-          major="${v%%.*}"
-          if [[ "$major" =~ ^[0-9]+$ ]] && [ "$major" -lt 20 ]; then
-            echo "::warning::$f pins Node $v; the Rockbuilt harness needs Node 20 or newer, so CI runs Node 22"
-            v=22
-          fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: ${{ steps.node.outputs.version }}
-
-      - name: Plan
-        id: plan
-        run: |
-          node tools/rockbuilt/rb.mjs e2e-plan | tee -a "$GITHUB_OUTPUT"
-
+  # E2E after rockbuilt-ci, only when the scope needs it (rockbuilt #95). With `E2E shards: 1` (the
+  # default) the `rockbuilt-e2e` job runs the suite itself; with more, each shard runs `--shard=i/n`
+  # on its own runner and `rockbuilt-e2e` is green only when every shard is. Projects and branch
+  # protection keep the single check name; a skipped `rockbuilt-e2e` means the scope had no E2E,
+  # and the merge gate decides on its own whether the PR needed it.
   rockbuilt-e2e-shard:
-    name: rockbuilt-e2e (${{ matrix.shard }}/${{ needs.rockbuilt-e2e-plan.outputs.total }})
-    needs: rockbuilt-e2e-plan
-    if: needs.rockbuilt-e2e-plan.outputs.has == 'true'
-    runs-on: ubuntu-latest
+    name: rockbuilt-e2e (${{ matrix.shard }}/${{ needs.rockbuilt-ci.outputs.total }})
+    needs: rockbuilt-ci
+    if: needs.rockbuilt-ci.outputs.e2e == 'true' && needs.rockbuilt-ci.outputs.total != '1'
+    runs-on: ${{ needs.rockbuilt-ci.outputs.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.rockbuilt-e2e-plan.outputs.shards) }}
+        shard: ${{ fromJSON(needs.rockbuilt-ci.outputs.shards) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Node version: the first non-comment line of the project's .nvmrc or .node-version, otherwise
-      # 22. The harness itself needs Node 20 or newer: an older pin runs on 22, with a warning.
-      - name: Node version
-        id: node
-        shell: bash
-        run: |
-          v=22
-          for f in .nvmrc .node-version; do
-            if [ -s "$f" ]; then
-              line="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$f" | grep -m1 -v '^$' || true)"
-              if [ -n "$line" ]; then v="${line#v}"; fi
-              break
-            fi
-          done
-          major="${v%%.*}"
-          if [[ "$major" =~ ^[0-9]+$ ]] && [ "$major" -lt 20 ]; then
-            echo "::warning::$f pins Node $v; the Rockbuilt harness needs Node 20 or newer, so CI runs Node 22"
-            v=22
-          fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: ${{ steps.node.outputs.version }}
+          node-version: ${{ needs.rockbuilt-ci.outputs.node }}
           # setup-node's npm cache needs a lockfile; projects without one (pnpm, Python, new repos) skip it.
           cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
 
@@ -194,23 +197,27 @@ jobs:
         run: node tools/rockbuilt/rb.mjs verify-cmds Setup | node -e "$RB_RUN"
 
       # The browser download is the step that most often breaks for runner reasons (a TLS error,
-      # minutes lost before any test): cache it, and retry the install once.
+      # minutes lost before any test): cache it, and retry the download once.
       - name: Cache Playwright browsers
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json', 'pnpm-lock.yaml', 'yarn.lock') }}
 
+      # The system libraries are installed (apt, about 2 minutes) only when Chromium cannot start
+      # without them. The runner image of docs/RUNNER.md carries them.
       - name: Install Playwright Chromium
         shell: bash
-        run: npx playwright install --with-deps chromium || (sleep 20 && npx playwright install --with-deps chromium)
+        run: |
+          npx playwright install chromium || (sleep 20 && npx playwright install chromium)
+          if node -e "$RB_PW_PROBE"; then echo "Chromium starts: system libraries already present"; else npx playwright install-deps chromium; fi
 
       # Warns before the 30 min limit cuts a shard (3d_brain: shard 3 cancelled at 28.5 min with
       # every test green): past 70 % of the limit, raise `E2E shards` in AGENTS.md.
       - name: E2E
         shell: bash
         env:
-          SHARD: ${{ matrix.shard }}/${{ needs.rockbuilt-e2e-plan.outputs.total }}
+          SHARD: ${{ matrix.shard }}/${{ needs.rockbuilt-ci.outputs.total }}
         run: |
           node tools/rockbuilt/rb.mjs verify-cmds E2E --shard "$SHARD" | node -e "$RB_RUN"
           MIN=$((SECONDS / 60))
@@ -219,19 +226,61 @@ jobs:
 
   rockbuilt-e2e:
     name: rockbuilt-e2e
-    needs: [rockbuilt-e2e-plan, rockbuilt-e2e-shard]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    needs: [rockbuilt-ci, rockbuilt-e2e-shard]
+    if: always() && needs.rockbuilt-ci.result == 'success' && needs.rockbuilt-ci.outputs.e2e == 'true'
+    runs-on: ${{ needs.rockbuilt-ci.outputs.runner }}
+    timeout-minutes: 30
     steps:
-      - name: All shards green
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: needs.rockbuilt-ci.outputs.total == '1'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.rockbuilt-ci.outputs.total == '1'
+        with:
+          node-version: ${{ needs.rockbuilt-ci.outputs.node }}
+          # setup-node's npm cache needs a lockfile; projects without one (pnpm, Python, new repos) skip it.
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      - name: Setup
+        if: needs.rockbuilt-ci.outputs.total == '1'
+        run: node tools/rockbuilt/rb.mjs verify-cmds Setup | node -e "$RB_RUN"
+
+      # The browser download is the step that most often breaks for runner reasons (a TLS error,
+      # minutes lost before any test): cache it, and retry the download once.
+      - name: Cache Playwright browsers
+        if: needs.rockbuilt-ci.outputs.total == '1'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json', 'pnpm-lock.yaml', 'yarn.lock') }}
+
+      # The system libraries are installed (apt, about 2 minutes) only when Chromium cannot start
+      # without them. The runner image of docs/RUNNER.md carries them.
+      - name: Install Playwright Chromium
+        if: needs.rockbuilt-ci.outputs.total == '1'
+        shell: bash
+        run: |
+          npx playwright install chromium || (sleep 20 && npx playwright install chromium)
+          if node -e "$RB_PW_PROBE"; then echo "Chromium starts: system libraries already present"; else npx playwright install-deps chromium; fi
+
+      # Warns before the 30 min limit cuts a shard (3d_brain: shard 3 cancelled at 28.5 min with
+      # every test green): past 70 % of the limit, raise `E2E shards` in AGENTS.md.
+      - name: E2E
+        if: needs.rockbuilt-ci.outputs.total == '1'
+        shell: bash
         env:
-          PLAN: ${{ needs.rockbuilt-e2e-plan.result }}
-          HAS: ${{ needs.rockbuilt-e2e-plan.outputs.has }}
+          SHARD: 1/1
+        run: |
+          node tools/rockbuilt/rb.mjs verify-cmds E2E --shard "$SHARD" | node -e "$RB_RUN"
+          MIN=$((SECONDS / 60))
+          echo "E2E shard $SHARD took $MIN min of the 30 min job limit"
+          if [ "$MIN" -ge 21 ]; then echo "::warning::E2E shard $SHARD took $MIN of 30 min: raise 'E2E shards' in AGENTS.md before a shard gets cut off"; fi
+
+      - name: All shards green
+        if: needs.rockbuilt-ci.outputs.total != '1'
+        env:
           SHARDS: ${{ needs.rockbuilt-e2e-shard.result }}
         run: |
-          if [ "$PLAN" != "success" ]; then echo "::error::E2E plan job: $PLAN"; exit 1; fi
-          if [ "$HAS" != "true" ]; then echo "No E2E section in AGENTS.md; nothing to run"; exit 0; fi
           if [ "$SHARDS" = "cancelled" ]; then echo "::error::E2E shards: a shard was cancelled, usually by the 30 min job limit with tests still running, not by a failing test. Raise 'E2E shards' in AGENTS.md (rb ci logs <sha> --job rockbuilt-e2e shows which shard and how long)"; exit 1; fi
           if [ "$SHARDS" != "success" ]; then echo "::error::E2E shards: $SHARDS (a failing test, or a runner problem such as the browser download; rb ci logs <sha> shows which)"; exit 1; fi
           echo "All E2E shards passed"

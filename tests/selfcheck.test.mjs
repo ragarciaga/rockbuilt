@@ -367,3 +367,22 @@ test('the install update applies the routing line and offers branch protection',
   assert.match(update, /rb\.mjs protect/);
   assert.match(update, /Branch protection: declined/);
 });
+
+// DESIGN 35 (rockbuilt #95, #97, #98, #99): the CI template's cost and safety guarantees.
+test('rockbuilt-ci.yml: two jobs with one shard, no push to the default branch, own runner only for private non-fork runs, scope from the base', () => {
+  const y = readFileSync(path.join(ROOT, 'harness/project/.github/workflows/rockbuilt-ci.yml'), 'utf8');
+  const jobs = [...y.slice(y.indexOf('\njobs:')).matchAll(/^ {2}([a-z0-9-]+):\s*$/gm)].map((m) => m[1]);
+  assert.deepEqual(jobs, ['rockbuilt-ci', 'rockbuilt-e2e-shard', 'rockbuilt-e2e']);
+  assert.match(y, /if: needs\.rockbuilt-ci\.outputs\.e2e == 'true' && needs\.rockbuilt-ci\.outputs\.total != '1'/, 'shard jobs only with more than one shard');
+  assert.match(y, /push:[\s\S]*?branches: \['rb\/queue-\*'\]/);
+  assert.doesNotMatch(y, /branches: \[[^\]]*\bmain\b/);
+  const runner = "(vars.RB_RUNS_ON != '' && github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && vars.RB_RUNS_ON || 'ubuntu-latest'";
+  assert.ok(y.includes(`runs-on: \${{ ${runner} }}`), 'public repos and fork PRs never reach a self-hosted runner');
+  assert.match(y, /git archive "origin\/\$BASE_REF" tools\/rockbuilt/, 'the classifier comes from the base commit');
+  assert.doesNotMatch(y, /playwright install --with-deps/, 'system libraries only when Chromium cannot start');
+  assert.doesNotMatch(y, /docker\.sock/);
+  const entry = readFileSync(path.join(ROOT, 'runner/entrypoint.sh'), 'utf8');
+  assert.match(entry, /--ephemeral/);
+  assert.match(entry, /exec env -u GITHUB_TOKEN \.\/run\.sh/, 'the registration token never reaches the job');
+  assert.doesNotMatch(readFileSync(path.join(ROOT, 'runner/Dockerfile'), 'utf8'), /install[^\n]*\bsudo\b|NOPASSWD|-aG sudo/, 'the runner user has no sudo');
+});

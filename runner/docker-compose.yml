@@ -1,0 +1,17 @@
+# Rockbuilt self-hosted runner on a server with Docker (docs/RUNNER.md, "En un servidor").
+# A machine of its own: not the one with n8n, databases or other credentials.
+#   cp .env.example .env   (fill in the values)
+#   docker compose up -d --build
+#   docker compose up -d --scale rb-runner=2   (two jobs at a time)
+services:
+  rb-runner:
+    build: .
+    restart: always
+    env_file: .env
+    # Chromium needs a larger /dev/shm than Docker's 64 MB default.
+    shm_size: 1g
+    mem_limit: 3g
+    cpus: 2
+    security_opt:
+      - no-new-privileges:true
+    # Never mount /var/run/docker.sock: a job could take over the server.

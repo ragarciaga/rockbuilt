@@ -350,6 +350,21 @@ export const ops = {
     const d = c.api('GET', '{repo}') || {};
     return { deleteBranchOnMerge: d.delete_branch_on_merge === true, private: d.private === true, defaultBranch: d.default_branch || null };
   },
+  // An Actions variable's value; null when it is not set (404).
+  actionsVariable(c, name) {
+    try {
+      const d = c.api('GET', `{repo}/actions/variables/${encodeURIComponent(name)}`);
+      return d && typeof d.value === 'string' ? d.value : null;
+    } catch (e) {
+      if (e instanceof GhError && e.status === 404) return null;
+      throw e;
+    }
+  },
+  // Self-hosted runners registered on the repo: [{ name, status, busy, labels }] (needs admin).
+  runners(c) {
+    const d = c.api('GET', '{repo}/actions/runners', { params: { per_page: 100 } }) || {};
+    return (d.runners || []).map((r) => ({ name: r.name, status: r.status, busy: Boolean(r.busy), labels: (r.labels || []).map((l) => l.name) }));
+  },
   // A login's permission on the repo (admin, maintain, write, triage, read, none); null when unknown.
   permission(c, login) {
     try {

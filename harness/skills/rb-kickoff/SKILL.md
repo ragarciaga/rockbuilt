@@ -105,6 +105,10 @@ constraints, hosting, security and data sensitivity, and **operation** (Round E)
   "less ceremony for now" means `Autonomy: supervised` from day one, never a later vendoring: a
   deferral written only in the brief was never acted on, and a month of production work ran with
   no review. Say so in one sentence and record `supervised` instead.
+- **CI runner** (DESIGN 35). Tell, do not ask: CI runs on GitHub Actions runners by default.
+  Public repo: free. Private repo: it spends the account's Actions minutes. If they prefer, CI can
+  run on their own runner (Railway or a server with Docker) with the same checks and no minutes,
+  set up any time with docs/RUNNER.md in the Rockbuilt repo. Nothing changes until they do.
 - **Profile** (PLAN-1.0 G4). Recommend one, with the reason, and write it as `Profile:` in the
   AGENTS.md header: `full` (default: real users, personal data, money, or a team), `minimal` (a
   tool only the owner uses, low-risk automation: levels 1 and 2 merge on green CI, level 3 gets

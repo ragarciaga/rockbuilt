@@ -475,4 +475,8 @@ de trail-blazer-flow v3.8.0). Va después de medir 1.0 a 1.5, porque se alimenta
 - 2026-12-09: la CI del PR de la medición quedó en rojo por Claude Code 2.1.340: `claude plugin
   validate --strict` ahora falla con archivos en `bin/` (claude.ai rechaza ese plugin). 1.5.3 mueve
   los envoltorios de `rb` a `cli/`; ningún skill usa `rb` del PATH (DESIGN 3.3). Va en el mismo PR.
-
+- 2026-12-10: Actions del motor de BFA pausado por cuota (1.800 minutos en 9 días). 1.6.0 (DESIGN
+  35, issues #95 a #99): alcance de la CI (docs, rápido hacia `rb/feature-*`, completo), E2E una
+  vez por funcionalidad, sin corrida en `main` tras el merge, plan de E2E dentro de `rockbuilt-ci`,
+  Playwright sin apt cuando no hace falta, y runner propio opcional (`RB_RUNS_ON`, `runner/`,
+  `docs/RUNNER.md`). Medición: 285 corridas; unas 65 % de los minutos no habrían corrido.

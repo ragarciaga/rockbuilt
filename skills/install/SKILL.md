@@ -133,6 +133,10 @@ manifests) and merges `.claude/settings.json` and `.mcp.json`. Summarize its out
   merged JSON files, skipped project files.
 - Every `WARN`, `PENDING` and `MISSING` line, verbatim, with what to do about it.
 - The routing line added to CLAUDE.md and the protection decision, when section 3 applied them.
+- The `CI runner` line of `rb doctor`, as it is: GitHub Actions runners by default, or the
+  project's own runner (docs/RUNNER.md). Updating to 1.6.0 or later also says that CI now skips
+  E2E on tasks into a feature branch and on docs-only PRs, and no longer re-runs on the default
+  branch after each merge.
 - `next:` lines (for web: `npm install -D -E @playwright/test @playwright/mcp` and
   `npx playwright install chromium`). Adding dependencies is tier C: do not run them here; the
   skeleton issue or the user does.

@@ -18,6 +18,7 @@ import { findBrowser } from './lib/browser.mjs';
 import { findingsText, scanBranch } from './lib/secrets.mjs';
 import { identityLine, reviewDelta } from './lib/delta.mjs';
 import { e2ePlan, onlyCommands, parseShard, shardCommands } from './lib/e2e.mjs';
+import { ciScope } from './lib/ciscope.mjs';
 import { mergeGate, prKind, revertPr } from './lib/merge.mjs';
 import { parseDelegations, recordDelegation, revokeDelegations } from './lib/approval.mjs';
 import { projectState, stateText } from './lib/state.mjs';
@@ -35,7 +36,7 @@ import { computeRisk, riskText } from './lib/risk.mjs';
 import { coverage, loadSpec, taskCriteria, taskProblems } from './lib/spec.mjs';
 import { claimIssue, syncProject, syncText } from './lib/sync.mjs';
 import { addRows, aggregate, appendEvent, autoPhase, localRow, markPublished, mergeReports, parseBlock, parseTimingLines, readEvents, renderTable, taskMarker, timingLine, writeProgressBlock } from './lib/timing.mjs';
-import { CliError, git, listFlag, parseArgs, projectRoot, readText, requireRepoRoot, sleepMs, stringFlag } from './lib/util.mjs';
+import { CliError, git, gitRaw, listFlag, parseArgs, projectRoot, readText, requireRepoRoot, sleepMs, stringFlag } from './lib/util.mjs';
 import { vendorProject, vendorText } from './lib/vendor.mjs';
 import { addWorktree, listWorktrees, removeWorktree } from './lib/worktree.mjs';
 
@@ -45,6 +46,7 @@ export const COMMANDS = {
   doctor: 'Environment, contract, vendored version, CI, protection mode, labels, control issue',
   'verify-cmds': 'Commands from an AGENTS.md section  [Verification|E2E|Evals|Setup|Run|Seed|"Deploy check"|"Security probes"]; E2E only: [--shard i/n] (CI) or [--only a.spec.ts,b.spec.ts] [--grep "title"] (local)',
   'e2e-plan': 'CI: has E2E, shard count and matrix from AGENTS.md (key=value lines for GITHUB_OUTPUT)',
+  'ci-scope': 'CI: docs, fast or full for this diff, plus the E2E plan (key=value lines for GITHUB_OUTPUT)',
   'review-delta': 'Task change since the reviewed head, by content: identical | test-only | different  --reviewed <sha> [--base origin/<default>] [--line --task <id>: print the verifier identity line, exit 3 unless identical after merges only] (exit 3 when different)',
   baseline: 'Run Verification and ratchet against docs/rockbuilt/known-failures.json  [--check] [--accept]',
   tasks: 'Parse tasks.md strictly and check coverage against requirements.md  <spec-dir>',
@@ -231,6 +233,30 @@ const handlers = {
     const { text } = readContract(projectRoot(cwd));
     const plan = e2ePlan(text || '');
     return { data: plan, text: `has=${plan.has}\ntotal=${plan.total}\nshards=${JSON.stringify(plan.shards)}`, code: 0 };
+  },
+
+  // DESIGN 35. --base-ref: the commit to diff against (origin/<base>); --base/--head: the PR's
+  // branch names. Without them (push to rb/queue-*, manual run): full. The rules come from
+  // AGENTS.md at the base ref, as the gate reads them.
+  'ci-scope'({ cwd, flags }) {
+    const root = requireRepoRoot(cwd);
+    const baseRef = stringFlag(flags, 'base-ref');
+    const base = stringFlag(flags, 'base');
+    const head = stringFlag(flags, 'head');
+    let files = [];
+    let contract = null;
+    if (baseRef) {
+      const d = gitRaw(root, ['diff', '--name-only', '--no-renames', '-z', `${baseRef}...HEAD`]);
+      if (!d.ok) throw new CliError(`cannot diff ${baseRef}...HEAD: fetch the base first (${d.stderr.trim()})`);
+      files = d.stdout.split('\0').filter(Boolean);
+      const at = git(root, ['show', `${baseRef}:AGENTS.md`]);
+      if (at.ok) contract = at.stdout;
+    }
+    if (contract === null) contract = readContract(root).text || '';
+    const s = ciScope({ files, base: baseRef ? base : null, head: baseRef ? head : null, contract });
+    const plan = s.e2e ? e2ePlan(contract) : { has: false, total: 1, shards: [1] };
+    const data = { ...s, total: plan.total, shards: plan.shards, files: files.length };
+    return { data, text: `scope=${s.scope}\ne2e=${s.e2e}\ntotal=${plan.total}\nshards=${JSON.stringify(plan.shards)}\nreason=${s.reason}`, code: 0 };
   },
 
   'review-delta'({ cwd, flags }) {
