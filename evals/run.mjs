@@ -99,7 +99,7 @@ export function setupWorkspace(scenario, arm, stamp) {
 }
 
 function runClaude(prompt, ws, timeoutMin, extraEnv = null) {
-  const args = ['-p', prompt, '--permission-mode', 'bypassPermissions', '--output-format', 'stream-json', '--verbose'];
+  const args = ['-p', prompt, '--permission-mode', 'bypassPermissions', '--output-format', 'stream-json', '--verbose', '--setting-sources', 'project,local'];
   return new Promise((resolve) => {
     const child = spawn('claude', args, { cwd: ws, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'], env: extraEnv ? { ...process.env, ...extraEnv } : process.env });
     let out = '';

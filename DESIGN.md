@@ -1589,3 +1589,10 @@ Feature review had consolidated the reviews of a feature, never its CI.
 7. **Not done.** Bookkeeping still pushes after every item (durability, section 17); with the docs
    scope each of those runs is one short job. Draft PRs were considered and dropped: task PRs open
    only after their reviews pass, so there is no review churn to skip.
+8. **Secret scan without a license (1.6.1).** The gitleaks Action fails in organization-owned
+   repositories unless a license key is set, so projects deleted the step by hand and `rb vendor`
+   put it back. The template downloads the gitleaks CLI at a pinned version and checks its SHA-256
+   (x64 and arm64) before running it. Range: a PR scans each commit in `base.sha..head.sha`, a
+   queue push each commit not yet on the default branch, a manual run the whole history; `--redact`
+   keeps a found secret out of the log. `runner-image.yml` builds `runner/` on change and monthly.
+   Evidence: the field project in #99 ran without a secret scan from 2026-12-01 to 2026-12-10.

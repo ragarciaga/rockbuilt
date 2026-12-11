@@ -136,13 +136,46 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: git diff --name-only "origin/${BASE_REF}...HEAD" | node -e "$RB_HARNESS"
 
+      # gitleaks CLI, pinned by version and SHA-256 (rockbuilt 1.6.1). The gitleaks Action fails
+      # in repositories owned by an organization unless a gitleaks license key is set; the CLI needs
+      # none. It scans each commit of the pull request (a queue branch: each commit not yet on the
+      # default branch), as the Action did; a manual run scans the whole history. .gitleaks.toml and
+      # .gitleaksignore at the repository root apply.
       - name: Secret scan
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Free for personal accounts; repositories owned by an organization need a free key.
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) arch=x64; sum="$GITLEAKS_SHA256_X64" ;;
+            ARM64) arch=arm64; sum="$GITLEAKS_SHA256_ARM64" ;;
+            *) echo "::error::no pinned gitleaks build for runner architecture $RUNNER_ARCH"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          tgz="$dir/gitleaks.tar.gz"
+          curl -sSfL --retry 3 -o "$tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          echo "$sum  $tgz" | sha256sum -c -
+          tar -xzf "$tgz" -C "$dir" gitleaks
+          range=""
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ "$EVENT" = "push" ] && git rev-parse -q --verify "origin/$DEFAULT_BRANCH" >/dev/null; then
+            range="origin/$DEFAULT_BRANCH..HEAD"
+          fi
+          if [ -n "$range" ]; then
+            echo "Scanning the commits in $range"
+            "$dir/gitleaks" git --redact --verbose --no-banner --exit-code 1 --log-opts="--no-merges $range" .
+          else
+            echo "Scanning the whole history"
+            "$dir/gitleaks" git --redact --verbose --no-banner --exit-code 1 .
+          fi
 
       - name: Docs only
         if: steps.scope.outputs.scope == 'docs'

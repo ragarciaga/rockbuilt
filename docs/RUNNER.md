@@ -61,6 +61,10 @@ proyecto ve los logs y se cobra por uso.
    jobs a la vez, sube las réplicas a 2.
 5. Reconstruye el servicio una vez al mes (Redeploy): la imagen baja la última versión del runner
    al construirse, y GitHub deja de darle jobs a un runner muy atrasado.
+6. **Pon un tope de gasto antes de activarlo.** En el workspace de Railway, Usage, Usage limits:
+   un límite duro (por ejemplo 15 USD al mes) y un aviso por correo antes. Si se alcanza, Railway
+   apaga el servicio; los jobs quedan en cola hasta que subas el límite o borres `RB_RUNS_ON`, y
+   nada se fusiona sin CI verde. Sin tope, un runner que se reinicia en bucle cobra todo el mes.
 
 Railway no permite contenedores privilegiados ni Docker dentro del contenedor. La CI de Rockbuilt
 no los usa; si tu `## Setup` levanta servicios con `docker compose`, usa la opción B.

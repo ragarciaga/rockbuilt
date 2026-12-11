@@ -19,8 +19,8 @@ RUN apt-get update \
 # taking jobs on runners that fall far behind.
 WORKDIR /home/runner
 RUN arch="$(dpkg --print-architecture)"; case "$arch" in amd64) a=x64 ;; arm64) a=arm64 ;; *) echo "unsupported $arch"; exit 1 ;; esac \
- && v="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')" \
- && curl -fsSL -o runner.tgz "https://github.com/actions/runner/releases/download/v${v}/actions-runner-linux-${a}-${v}.tar.gz" \
+ && v="$(curl -fsSL --retry 3 https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')" \
+ && curl -fsSL --retry 3 -o runner.tgz "https://github.com/actions/runner/releases/download/v${v}/actions-runner-linux-${a}-${v}.tar.gz" \
  && tar xzf runner.tgz && rm runner.tgz \
  && ./bin/installdependencies.sh \
  && rm -rf /var/lib/apt/lists/* \

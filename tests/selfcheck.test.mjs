@@ -386,3 +386,16 @@ test('rockbuilt-ci.yml: two jobs with one shard, no push to the default branch, 
   assert.match(entry, /exec env -u GITHUB_TOKEN \.\/run\.sh/, 'the registration token never reaches the job');
   assert.doesNotMatch(readFileSync(path.join(ROOT, 'runner/Dockerfile'), 'utf8'), /install[^\n]*\bsudo\b|NOPASSWD|-aG sudo/, 'the runner user has no sudo');
 });
+
+// DESIGN 35, point 8 (1.6.1): the secret scan needs no license in organization repos and runs a
+// pinned, checksummed gitleaks build over each commit of the pull request.
+test('rockbuilt-ci.yml: gitleaks CLI pinned by SHA-256, no license, per-commit range', () => {
+  const y = readFileSync(path.join(ROOT, 'harness/project/.github/workflows/rockbuilt-ci.yml'), 'utf8');
+  assert.doesNotMatch(y, /gitleaks-action|GITLEAKS_LICENSE/, 'the Action fails in organization repos without a license key');
+  assert.match(y, /GITLEAKS_SHA256_X64: [0-9a-f]{64}\n/);
+  assert.match(y, /GITLEAKS_SHA256_ARM64: [0-9a-f]{64}\n/);
+  assert.match(y, /sha256sum -c -/, 'the download is checked before it runs');
+  assert.match(y, /range="\$PR_BASE\.\.\$PR_HEAD"/, 'every commit of the PR, not only the final tree');
+  assert.match(y, /--exit-code 1/);
+  assert.match(y, /--redact/, 'a found secret is never printed in the log');
+});

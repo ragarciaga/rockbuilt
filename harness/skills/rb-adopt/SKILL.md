@@ -99,7 +99,11 @@ Ask in the same message (batched, recommendation first):
 - **Paid services** already approved, with a monthly cap, or none. **Sensitive paths** beyond
   the built-in floor, if the map found any (for example a legacy billing folder).
 
-Show the full AGENTS.md draft (and the CLAUDE.md change) and get approval. Write the approved
+Show the full AGENTS.md draft (and the CLAUDE.md change) and get approval. In the same message,
+tell the user once, as a line and not a question (DESIGN 35): CI (`rockbuilt-ci`) runs on GitHub
+Actions runners by default; on a private repo that spends Actions minutes, and they can move it to
+their own runner with the same checks (docs/RUNNER.md in the Rockbuilt repo). The default stays
+until they change it. Write the approved
 AGENTS.md **before** Step 3: `rb vendor` never overwrites it and only installs its template
 when it is missing, and a template AGENTS.md would make the baseline run commands this repo
 does not have.
@@ -118,10 +122,7 @@ merges `.claude/settings.json` and MCP JSON. Report created, merged and skipped 
 rules in `Bash(cmd *)` style for every tool the repo's Verification and Setup commands use
 beyond npm (for example `Bash(uv *)`, `Bash(pytest *)`, `Bash(go *)`, `Bash(make *)`):
 subagents and routines cannot answer permission prompts. If the repo already has CI, keep it;
-`rockbuilt-ci` runs alongside, and the merge gate requires it. Tell the user once (DESIGN 35):
-`rockbuilt-ci` runs on GitHub Actions runners by default; on a private repo that spends Actions
-minutes, and they can move it to their own runner with the same checks (docs/RUNNER.md in the
-Rockbuilt repo). Not a question: the default stays until they change it.
+`rockbuilt-ci` runs alongside, and the merge gate requires it.
 
 ## Step 4: Baseline ratchet
 

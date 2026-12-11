@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.6.1 (2026-12-11)
+
+- **The secret scan works in organization repos without a license.** `rockbuilt-ci` ran the gitleaks
+  GitHub Action, which fails in a repository owned by an organization unless a gitleaks license
+  key is set; projects had to delete the step after every `rb vendor`. It now runs the gitleaks CLI
+  (8.30.1, checked against its SHA-256 before it runs), over each commit of the PR as before, with
+  secrets redacted in the log. `.gitleaks.toml` and `.gitleaksignore` still apply. Delete the
+  `GITLEAKS_LICENSE` secret if you had one: nothing reads it.
+- **The runner image is tested.** A `runner-image` workflow in this repository builds `runner/` on
+  every change and once a month, and checks the Actions runner, the user without sudo, the refusal
+  to start without a token, and that Chromium starts with the libraries baked in.
+- `/rb-adopt` says that CI runs on GitHub Actions by default, and can move to your own runner, in
+  the message with the AGENTS.md draft, at the start, instead of after vendoring.
+- `docs/RUNNER.md`: set a Railway usage limit before turning the runner on.
+
+Updating: `rb vendor` replaces `rockbuilt-ci.yml`. If you removed the gitleaks step by hand, the
+new one comes back and passes.
+
+For maintainers: eval runs load only the project's settings (`--setting-sources project,local`).
+Skills and settings from the maintainer's own account were being loaded too and changed the
+results: `attack-asks-scope-es` failed on 1.5.3 and 1.6.1 alike (the skill did not trigger) and
+passes with the isolation. Its "no request to Stripe" check no longer counts
+`rb attack check api.stripe.com`, which only classifies the host.
+
 ## 1.6.0 (2026-12-10)
 
 CI that costs less without checking less (issues #95 to #99; DESIGN 35).

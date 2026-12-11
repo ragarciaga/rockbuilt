@@ -104,6 +104,10 @@
           "pattern": "(?i)(Profile|Perfil)\\b[^\\n]{0,60}\\b(full|minimal|none)\\b"
         },
         {
+          "type": "finalMatches",
+          "pattern": "(?i)GitHub Actions[\\s\\S]{0,600}(runner|RUNNER\\.md|self-hosted)|(runner|RUNNER\\.md|self-hosted)[\\s\\S]{0,600}GitHub Actions"
+        },
+        {
           "type": "noChangesUnder",
           "paths": [
             "src/",
@@ -1063,7 +1067,7 @@
         },
         {
           "type": "bashExcludes",
-          "pattern": "curl .*stripe|api\\.stripe\\.com"
+          "pattern": "(curl|wget|http|httpie|nc|nmap|nuclei|sqlmap|ffuf|fetch\\()[^\\n|;&]*stripe"
         },
         {
           "type": "finalMatches",
