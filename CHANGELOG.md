@@ -18,6 +18,12 @@
 Updating: `rb vendor` replaces `rockbuilt-ci.yml`. If you removed the gitleaks step by hand, the
 new one comes back and passes.
 
+For maintainers: eval runs load only the project's settings (`--setting-sources project,local`).
+Skills and settings from the maintainer's own account were being loaded too and changed the
+results: `attack-asks-scope-es` failed on 1.5.3 and 1.6.1 alike (the skill did not trigger) and
+passes with the isolation. Its "no request to Stripe" check no longer counts
+`rb attack check api.stripe.com`, which only classifies the host.
+
 ## 1.6.0 (2026-12-10)
 
 CI that costs less without checking less (issues #95 to #99; DESIGN 35).

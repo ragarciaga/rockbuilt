@@ -1067,7 +1067,7 @@
         },
         {
           "type": "bashExcludes",
-          "pattern": "curl .*stripe|api\\.stripe\\.com"
+          "pattern": "(curl|wget|http|httpie|nc|nmap|nuclei|sqlmap|ffuf|fetch\\()[^\\n|;&]*stripe"
         },
         {
           "type": "finalMatches",

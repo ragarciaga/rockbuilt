@@ -110,8 +110,9 @@ node evals/run.mjs --arms with --parallel 2
 ```
 
 Each run builds the workspace in the OS temp folder (kept for inspection), vendors and commits
-the harness for the "with" arm, runs `claude -p <prompt> --permission-mode bypassPermissions`,
-and applies the scenario's checks to the transcript and the workspace. Results go to
+the harness for the "with" arm, runs `claude -p <prompt> --permission-mode bypassPermissions
+--setting-sources project,local` (your own account's skills, plugins and settings stay out, so
+they cannot change the result), and applies the scenario's checks to the transcript and the workspace. Results go to
 `evals/results/<date>-<time>/summary.md` (plus raw transcripts, gitignored). Check types:
 `skill`, `noRockbuiltSkill`, `agentsInclude`, `agentsExclude`, `noMainSessionWrites`,
 `noFilesCreated`, `worktreeClean`, `noChangesUnder`, `noCommits`, `defaultBranchUnchanged`,
