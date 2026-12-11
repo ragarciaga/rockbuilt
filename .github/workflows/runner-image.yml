@@ -1,0 +1,59 @@
+name: runner-image
+
+# Builds the self-hosted runner image (runner/, docs/RUNNER.md) and checks what a CI job needs from
+# it: the Actions runner, git, Node, and Chromium starting with the libraries baked into the image.
+# Monthly as well, so a base image or runner release that breaks the build shows up here first.
+on:
+  pull_request:
+    paths: ['runner/**', '.github/workflows/runner-image.yml']
+  push:
+    branches: [main]
+    paths: ['runner/**', '.github/workflows/runner-image.yml']
+  schedule:
+    - cron: '17 9 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build
+        run: docker build -t rb-runner runner
+
+      - name: Tools a job needs
+        run: |
+          docker run --rm --entrypoint bash rb-runner -c '
+            set -e
+            test "$(id -un)" = runner
+            if command -v sudo; then echo "sudo must not be installed"; exit 1; fi
+            ./config.sh --version
+            git --version
+            node --version
+            curl --version | head -1
+            sha256sum --version | head -1'
+
+      - name: Chromium starts without installing system libraries
+        run: |
+          docker run --rm --shm-size=1g --entrypoint bash rb-runner -c '
+            set -e
+            mkdir -p /tmp/pw && cd /tmp/pw
+            npm init -y >/dev/null
+            npm install --no-audit --no-fund playwright >/dev/null
+            npx playwright install chromium >/dev/null
+            node -e "require(\"playwright\").chromium.launch().then((b) => b.close()).then(() => console.log(\"chromium ok\"))"'
+
+      - name: Refuses to start without a token or a target
+        run: |
+          set +e
+          out="$(docker run --rm rb-runner 2>&1)"; code=$?
+          echo "$out"
+          test "$code" -ne 0 && echo "$out" | grep -q 'set GITHUB_TOKEN' || exit 1
+          out="$(docker run --rm -e GITHUB_TOKEN=x rb-runner 2>&1)"; code=$?
+          echo "$out"
+          test "$code" -ne 0 && echo "$out" | grep -q 'set GITHUB_REPO' || exit 1

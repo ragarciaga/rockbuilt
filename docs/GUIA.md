@@ -348,7 +348,8 @@ secretos, validar una copia) con la prueba que falla si se borra. El implementad
 para comprobarlo y el verificador también.
 
 **Secretos antes del push.** El CI corre gitleaks sobre cada commit del PR, no solo el último, así
-que una clave de prueba escrita literal obliga a rehacer el PR. `rb secrets` revisa los commits
+que una clave de prueba escrita literal obliga a rehacer el PR. Desde 1.6.1 corre el binario de
+gitleaks verificado por su hash, así que funciona igual en repos de una organización, sin licencia. `rb secrets` revisa los commits
 que aún no se subieron, y el guard bloquea el `git push` si encuentra algo con forma de secreto.
 Al revisarlos no ejecuta nada que defina el repositorio (filtros de diff, herramientas externas), y
 solo revisa tu proyecto y sus worktrees. Además el guard exige nombrar la rama al hacer push: un
