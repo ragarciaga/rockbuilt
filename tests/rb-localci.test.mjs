@@ -23,14 +23,16 @@ function world({ contract = agents(), branchFiles = { 'src/feature.test.js': 'ex
   write(seedDir, 'AGENTS.md', contract);
   write(seedDir, 'src/app.js', 'export const a = 1;\n');
   const base = commitAll(seedDir, 'base');
-  sh(seedDir, 'git', ['remote', 'add', 'origin', bare]);
+  // Forward slashes, so the slug reads acme/app on Windows too.
+  const originUrl = bare.split(path.sep).join('/');
+  sh(seedDir, 'git', ['remote', 'add', 'origin', originUrl]);
   sh(seedDir, 'git', ['push', '-q', 'origin', 'main']);
   sh(seedDir, 'git', ['checkout', '-q', '-b', 'rb/T1-feature']);
   for (const [f, t] of Object.entries(branchFiles)) write(seedDir, f, t);
   const head = commitAll(seedDir, 'feature');
   sh(seedDir, 'git', ['push', '-q', 'origin', 'rb/T1-feature']);
   const root = path.join(top, 'clone');
-  sh(top, 'git', ['clone', '-q', bare, root]);
+  sh(top, 'git', ['clone', '-q', originUrl, root]);
   sh(root, 'git', ['config', 'user.email', 't@example.com']);
   sh(root, 'git', ['config', 'user.name', 'Test']);
   return { root, base, head, contract };
