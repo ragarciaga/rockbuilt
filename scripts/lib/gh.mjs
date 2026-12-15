@@ -437,8 +437,8 @@ export const ops = {
     try {
       const p = c.api('GET', `{repo}/branches/${encodeURIComponent(branch)}/protection`);
       const checks = (p && p.required_status_checks && (p.required_status_checks.contexts || [])) || [];
-      const hasCi = checks.includes('rockbuilt-ci');
-      return { branch, available: true, protected: true, requiredChecks: checks, mode: hasCi ? 'github' : 'rb-only', detail: hasCi ? 'rockbuilt-ci is a required check' : 'protected, but rockbuilt-ci is not required; run rb protect' };
+      const req = ['rockbuilt-ci', 'rockbuilt-local-ci'].find((x) => checks.includes(x));
+      return { branch, available: true, protected: true, requiredChecks: checks, mode: req ? 'github' : 'rb-only', detail: req ? `${req} is a required check` : 'protected, but rockbuilt-ci is not required; run rb protect' };
     } catch (e) {
       if (!(e instanceof GhError)) throw e;
       if (e.status === 404) return { branch, available: true, protected: false, requiredChecks: [], mode: 'rb-only', detail: 'branch not protected; run rb protect' };

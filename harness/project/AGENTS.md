@@ -11,6 +11,7 @@ Kickback budget: 2
 Profile: full
 Feature review: off
 Launch: not set
+CI: <actions|local|runner>
 
 This file is the project contract. Every coding agent (Claude Code, Cursor, Codex) reads it, and
 the Rockbuilt harness (`node tools/rockbuilt/rb.mjs`) parses its header lines and sections. Keep

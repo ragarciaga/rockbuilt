@@ -300,10 +300,25 @@ así que un PR no puede saltarse sus propias pruebas. Si prefieres que todo corr
 CI (el gate solo fusiona lo que ya pasó); si quieres una corrida completa, Actions, rockbuilt-ci,
 Run workflow.
 
-Por defecto el CI corre en los runners de GitHub Actions. En un repo privado eso gasta minutos de
-Actions; si prefieres, puede correr en un runner propio (Railway o un servidor con Docker), con las
-mismas verificaciones y sin gastar minutos: [RUNNER.md](RUNNER.md). `rb doctor` dice cuál se está
-usando.
+### Dónde corren las verificaciones (`CI:`)
+
+Al arrancar un proyecto (`/rb-kickoff`), al adoptarlo (`/rb-adopt`) y al actualizar uno que no lo
+tiene, Rockbuilt te pregunta dónde corren las verificaciones y guarda tu respuesta como `CI:` en el
+encabezado de `AGENTS.md`:
+
+- **`actions`** (por defecto): GitHub Actions, en los runners de GitHub. Gratis en un repo público;
+  en uno privado gasta minutos de Actions.
+- **`local`**: el merge gate corre él mismo Setup, Verification y E2E (si el alcance lo pide) sobre
+  el commit exacto del PR, en una copia limpia, justo antes de fusionar, más el escaneo de
+  secretos de cada commit. Deja el resultado en el PR y como estado `rockbuilt-local-ci`. No gasta
+  minutos y funciona con tu computador apagado cuando corre en una sesión en la nube o una rutina.
+  Como las verificaciones corren donde corre el agente, los PRs de nivel 3 esperan tu merge. Si
+  fusionas a mano, corre antes `node tools/rockbuilt/rb.mjs ci-local <pr>`.
+- **`runner`**: GitHub Actions en un runner propio (Railway o un servidor con Docker), con las
+  mismas verificaciones y sin minutos: [RUNNER.md](RUNNER.md).
+
+Para cambiarlo después: `node tools/rockbuilt/rb.mjs vendor --ci <modo>`. `rb doctor` dice cuál se
+está usando.
 
 Solo hay un camino para fusionar: `rb merge-gate`. Fusiona si el nivel de la etiqueta no es menor al del diff
 real (con las reglas de `AGENTS.md` leídas desde la base del PR), la CI (`rockbuilt-ci`, y
@@ -541,7 +556,7 @@ Antes de cotizar con estas cifras, calibra: lleva tus horas a mano una semana y 
 - Rockbuilt y las rutinas usan tu plan de Claude, sin cobro aparte.
 - GitHub Actions en repos privados del plan Free: 2.000 minutos gratis al mes. Si se acaban,
   Actions se detiene y no hay cobro, salvo que hayas puesto un límite de gasto y un medio de
-  pago. Si la cuota no alcanza, el CI puede correr en un runner propio sin gastar minutos
+  pago. Si la cuota no alcanza, cambia a `CI: local` (sin minutos) o a un runner propio
   ([RUNNER.md](RUNNER.md)).
 - Cualquier gasto nuevo te lo pregunta primero, con un estimado.
 

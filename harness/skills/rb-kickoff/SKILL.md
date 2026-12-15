@@ -105,10 +105,14 @@ constraints, hosting, security and data sensitivity, and **operation** (Round E)
   "less ceremony for now" means `Autonomy: supervised` from day one, never a later vendoring: a
   deferral written only in the brief was never acted on, and a month of production work ran with
   no review. Say so in one sentence and record `supervised` instead.
-- **CI runner** (DESIGN 35). Tell, do not ask: CI runs on GitHub Actions runners by default.
-  Public repo: free. Private repo: it spends the account's Actions minutes. If they prefer, CI can
-  run on their own runner (Railway or a server with Docker) with the same checks and no minutes,
-  set up any time with docs/RUNNER.md in the Rockbuilt repo. Nothing changes until they do.
+- **CI: where the checks run** (DESIGN 36). Always ask, even when they gave no hint: most owners
+  do not know there is a choice. One AskUserQuestion, recommended option first, from the repo's
+  visibility (`references/ci-question.md` has the wording and the recommendation rules):
+  `actions` (GitHub's runners; free on a public repo, Actions minutes on a private one), `local`
+  (the merge gate runs the same checks in the session before merging; no minutes, works with
+  their computer off from a cloud session or routine; level 3 PRs wait for their merge) or
+  `runner` (their own runner on Railway or a server with Docker, docs/RUNNER.md; same checks, no
+  minutes, a small hosting bill). Continue with the answer; it goes to `rb vendor --ci`.
 - **Profile** (PLAN-1.0 G4). Recommend one, with the reason, and write it as `Profile:` in the
   AGENTS.md header: `full` (default: real users, personal data, money, or a team), `minimal` (a
   tool only the owner uses, low-risk automation: levels 1 and 2 merge on green CI, level 3 gets
@@ -136,7 +140,7 @@ Present in the chat, in one message, in the user's language:
    of data storage, auth model, hosting that were decided.
 4. **First feature list:** 3 to 7 vertical features in build order, one line each. These become
    `/rb-spec` runs, not issues yet.
-5. **Operation:** tools, Autonomy mode, Profile with its reason, Launch date, Paid services, branch protection (on, or declined), and
+5. **Operation:** tools, Autonomy mode, Profile with its reason, Launch date, CI mode, Paid services, branch protection (on, or declined), and
    that the nightly cloud routine is optional and set up by them.
 6. **Out of scope / v2** list and remaining ADVISORY defaults.
 
@@ -158,12 +162,13 @@ Read `references/setup.md` for exact commands and failure handling.
    `origin`. Confirm the owner/name and default branch back.
 2. **Vendor the harness** (skip it, and the labels, control issue and skeleton issue, when the
    approved Profile is `none`; write AGENTS.md by hand from `harness/project/AGENTS.md`).
-   `rb vendor --type <types> --lang <lang> --tools <tools>` (plugin or
+   `rb vendor --type <types> --lang <lang> --tools <tools> --ci <mode>` (plugin or
    `../rockbuilt` path, see above). Report what it created, merged and skipped. From now on use
    `node tools/rockbuilt/rb.mjs`.
 3. **AGENTS.md.** Fill the template vendor installed, exactly per DESIGN.md section 5: header
    lines (`Docs language`, `Project type`, `Default branch`, `Autonomy`, `Parallel`,
-   `Max parallel`, `Max tasks per run`, `Kickback budget`, `Profile`, `Feature review`, `Launch`), Goal, Stack (pinned, linked), Conventions (only
+   `Max parallel`, `Max tasks per run`, `Kickback budget`, `Profile`, `Feature review`, `Launch`,
+   `CI` as vendor wrote it), Goal, Stack (pinned, linked), Conventions (only
    non-obvious rules), Verification/E2E/Evals/Setup blocks with the intended commands,
    `## Autonomy` (`Sensitive paths`, `Tier A paths`, `Paid services` from Round E), Out of
    scope. Remove E2E, Evals, Seed or Deploy check sections that do not apply (Deploy check stays

@@ -17,6 +17,7 @@ import { ensureControl } from './control.mjs';
 import { CliError, git, now, sleepMs } from './util.mjs';
 import { matchAny } from './glob.mjs';
 import { ciScope } from './ciscope.mjs';
+import { LOCAL_CI_CONTEXT, ciMode, localCiComment, localVerify } from './localci.mjs';
 
 const BLOCKING_LABELS = ['rb:needs-human', 'rb:blocked', 'rb:hold'];
 const LEVEL_OF_TIER = { A: 1, B: 2, C: 3 };
@@ -40,17 +41,41 @@ function e2eRequired(root, checks, no, baseText = null) {
   if (!ok) no('e2e', `no successful ${E2E_CHECK} check run on the head (AGENTS.md has ## E2E)`);
 }
 
-// True unless the PR's scope is docs or fast (DESIGN 35). Any doubt (files unreadable, a bad
-// `CI scope` value) means E2E is required.
-function e2eNeeded(root, c, view, baseText) {
+// The PR's CI scope (DESIGN 35): docs, fast or full, from GitHub's file list and the rules at the
+// base. Any doubt (files unreadable, a bad `CI scope` value) means full.
+function prScope(root, c, view, baseText) {
   try {
     const files = ops.prFiles(c, view.number).flatMap((f) => [f.path, f.previous_path].filter(Boolean));
     const contract = baseText ?? readContract(root).text ?? '';
-    const s = ciScope({ files, base: view.base && view.base.ref, head: view.head && view.head.ref, contract });
-    return s.scope === 'full';
+    return ciScope({ files, base: view.base && view.base.ref, head: view.head && view.head.ref, contract }).scope;
   } catch {
-    return true;
+    return 'full';
   }
+}
+
+// True unless the PR's scope is docs or fast.
+function e2eNeeded(root, c, view, baseText) {
+  return prScope(root, c, view, baseText) === 'full';
+}
+
+// The CI evidence the gate asks for (DESIGN 36), from the `CI:` header at the base. actions and
+// runner: a successful rockbuilt-ci check run from GitHub Actions (a self-hosted runner's runs come
+// from the same app). local: the gate runs the checks itself at merge time (mergeGate), unless
+// Actions already ran on this head, whose result then decides. In local mode a level 3 PR merges
+// only on the owner's word: the checks run in a session an agent drives, which proves less than
+// a run on GitHub's side, so the sensitive changes keep a human on the merge.
+function ciRule(root, c, view, head, checks, baseText, no, { level = null, humanApproved = false, withE2e = true } = {}) {
+  const mode = ciMode(baseText);
+  const actionsRan = checks.some((x) => (x.name === CI_CHECK || x.name.startsWith(`${CI_CHECK} `) || x.name.startsWith(`${CI_CHECK}/`)) && x.source === 'check-run' && x.app === 'github-actions');
+  if (mode !== 'local' || actionsRan) {
+    if (!ciPassed(checks)) no('ci', `no successful ${CI_CHECK} check run from GitHub Actions on ${String(head).slice(0, 7)}${mode === 'local' ? '' : ': no CI, no automatic merge'}`);
+    if (withE2e && e2eNeeded(root, c, view, baseText)) e2eRequired(root, checks, no, baseText);
+    return { mode, local: null };
+  }
+  if (level === 3 && !humanApproved) no('local-ci-owner', 'CI: local: a level 3 PR merges on the owner\'s word (rb merge-gate <n> --human-approved once they say so); the gate runs the checks at merge either way');
+  const scope = prScope(root, c, view, baseText);
+  const e2e = scope === 'full' && /^##\s+E2E\s*$/m.test(baseText || '');
+  return { mode, local: { scope, e2e } };
 }
 
 export function ciPassed(checks) {
@@ -616,8 +641,7 @@ export function evaluateGate(root, c, pr, { run = null, humanApproved = false, d
   } catch (e) {
     no('checks', `could not read checks: ${e.message}`);
   }
-  if (!ciPassed(checks)) no('ci', `no successful ${CI_CHECK} check run from GitHub Actions on ${String(head).slice(0, 7)}: no CI, no automatic merge`);
-  if (e2eNeeded(root, c, view, baseContract)) e2eRequired(root, checks, no, baseContract);
+  const ci = ciRule(root, c, view, head, checks, baseContract, no, { level, humanApproved, withE2e: true });
   for (const x of checks) {
     if (x.status !== 'completed') no('checks', `${x.name} is ${x.status}`);
     else if (!OK_CONCLUSIONS.includes(x.conclusion)) no('checks', `${x.name} concluded ${x.conclusion}`);
@@ -636,7 +660,7 @@ export function evaluateGate(root, c, pr, { run = null, humanApproved = false, d
     }
   }
 
-  return { pr: view.number, title: view.title, task: (String(view.body || '').match(/<!--\s*rockbuilt:task\s+([A-Za-z0-9_-]+)/) || [])[1] || null, head, base: view.base ? view.base.ref : null, kind, profile, ...(featureBase ? { featureBase: true } : {}), labelTier: lt, riskTier: risk ? risk.tier : null, declaredTier: body.tier, tier, labelLevel: ll, riskLevel: risk ? risk.level : null, level, needs: need, approvalReasons, approval, deps, batch: body.batch, closes: body.closes, eligible: reasons.length === 0, reasons, checks, ...(behindExempt ? { behindExempt } : {}) };
+  return { pr: view.number, title: view.title, task: (String(view.body || '').match(/<!--\s*rockbuilt:task\s+([A-Za-z0-9_-]+)/) || [])[1] || null, head, headRef: view.head ? view.head.ref : null, base: view.base ? view.base.ref : null, baseSha: view.base ? view.base.sha : null, contractRef: featureBase ? branch : (view.base ? view.base.sha : null), ci, kind, profile, ...(featureBase ? { featureBase: true } : {}), labelTier: lt, riskTier: risk ? risk.tier : null, declaredTier: body.tier, tier, labelLevel: ll, riskLevel: risk ? risk.level : null, level, needs: need, approvalReasons, approval, deps, batch: body.batch, closes: body.closes, eligible: reasons.length === 0, reasons, checks, ...(behindExempt ? { behindExempt } : {}) };
 }
 
 // Gate for review-less PR kinds: no reviewer lines, but CI, stop switch, blocking labels and the
@@ -693,7 +717,9 @@ function evaluateSpecialKind(root, c, view, kind, { run, humanApproved, no, reas
   } catch (e) {
     no('checks', `could not read checks: ${e.message}`);
   }
-  if (!ciPassed(checks)) no('ci', `no successful ${CI_CHECK} check run from GitHub Actions on ${String(head).slice(0, 7)}`);
+  let baseText = null;
+  try { baseText = view.base && view.base.sha ? ops.fileAt(c, 'AGENTS.md', view.base.sha) : null; } catch { baseText = null; }
+  const ci = ciRule(root, c, view, head, checks, baseText, no, { humanApproved, withE2e: false });
   for (const x of checks) {
     if (x.status !== 'completed') no('checks', `${x.name} is ${x.status}`);
     else if (!OK_CONCLUSIONS.includes(x.conclusion)) no('checks', `${x.name} concluded ${x.conclusion}`);
@@ -708,12 +734,23 @@ function evaluateSpecialKind(root, c, view, kind, { run, humanApproved, no, reas
     }
   }
   const body = parseBody(view.body);
-  return { pr: view.number, title: view.title, head, base: view.base ? view.base.ref : null, kind, labelTier: null, riskTier: null, declaredTier: null, tier: kind === 'bookkeeping' ? 'A' : 'C', closes: body.closes, eligible: reasons.length === 0, reasons, checks };
+  return { pr: view.number, title: view.title, head, headRef: view.head ? view.head.ref : null, base: view.base ? view.base.ref : null, baseSha: view.base ? view.base.sha : null, contractRef: view.base ? view.base.sha : null, ci, kind, labelTier: null, riskTier: null, declaredTier: null, tier: kind === 'bookkeeping' ? 'A' : 'C', closes: body.closes, eligible: reasons.length === 0, reasons, checks };
 }
 
-export function mergeGate(root, c, pr, { dryRun = false, run = null, humanApproved = false } = {}) {
+export function mergeGate(root, c, pr, { dryRun = false, run = null, humanApproved = false, log = () => {} } = {}) {
   const g = evaluateGate(root, c, pr, { run, humanApproved, dryRun });
   if (!g.eligible || dryRun) return { ...g, merged: false, dryRun };
+  // CI: local (DESIGN 36): the checks run now, on the evaluated head; a failure is a refusal.
+  if (g.ci && g.ci.local) {
+    const lv = runLocalCi(root, c, g, log);
+    g.localCi = { ok: lv.ok, scope: lv.scope, e2e: lv.e2e, detail: lv.detail, steps: lv.steps.length };
+    if (!lv.ok) return { ...g, eligible: false, merged: false, reasons: [{ rule: 'local-ci', detail: lv.detail }] };
+    // The checks can take long: the lock must still be this run's before merging.
+    if (!humanApproved && run) {
+      const l = holdsLock(c, run, { renew: true });
+      if (!l.held) return { ...g, eligible: false, merged: false, reasons: [{ rule: 'lock', detail: l.detail }] };
+    }
+  }
   let merged;
   try {
     merged = c.api('PUT', `{repo}/pulls/${g.pr}/merge`, { body: { merge_method: 'squash', sha: g.head, commit_title: `${g.title} (#${g.pr})` } });
@@ -740,7 +777,7 @@ export function mergeGate(root, c, pr, { dryRun = false, run = null, humanApprov
   const step = (what, fn) => {
     try { fn(); after.push({ step: what, ok: true }); } catch (e) { after.push({ step: what, ok: false, error: e.message }); }
   };
-  step('revert-comment', () => ops.issueComment(c, g.pr, `Merged by \`rb merge-gate\` (${g.kind === 'feature' ? 'feature, auditor and security review on the whole' : g.level ? `level ${g.level}` : `tier ${g.tier}`}${g.featureBase ? `, into ${g.base}` : ''}${g.approval && g.approval.how === 'delegation' ? `, merged by delegation: ${g.approval.delegation.words}` : ''}${g.approval && g.approval.how === 'owner' ? `, plan approved by ${g.approval.approval.by || 'the owner'} on ${String(g.approval.approval.at).slice(0, 10)}` : ''}${humanApproved ? ', human approved' : ''}). To undo: \`node tools/rockbuilt/rb.mjs revert ${g.pr}\` opens a revert PR.`));
+  step('revert-comment', () => ops.issueComment(c, g.pr, `Merged by \`rb merge-gate\` (${g.kind === 'feature' ? 'feature, auditor and security review on the whole' : g.level ? `level ${g.level}` : `tier ${g.tier}`}${g.featureBase ? `, into ${g.base}` : ''}${g.approval && g.approval.how === 'delegation' ? `, merged by delegation: ${g.approval.delegation.words}` : ''}${g.approval && g.approval.how === 'owner' ? `, plan approved by ${g.approval.approval.by || 'the owner'} on ${String(g.approval.approval.at).slice(0, 10)}` : ''}${humanApproved ? ', human approved' : ''}${g.localCi ? `, CI run locally by the gate (${g.localCi.scope})` : ''}). To undo: \`node tools/rockbuilt/rb.mjs revert ${g.pr}\` opens a revert PR.`));
   step('pr-labels', () => { ops.labelRemove(c, g.pr, 'rb:pr-open'); ops.labelRemove(c, g.pr, 'rb:approval-pending'); });
   for (const n of [...g.closes, ...(g.batch || []).filter((x) => !g.closes.includes(x))]) {
     step(`issue-${n}`, () => {
@@ -757,6 +794,22 @@ export function mergeGate(root, c, pr, { dryRun = false, run = null, humanApprov
     appendFileSync(file, `${JSON.stringify(record)}\n`);
   });
   return { ...g, merged: true, mergeSha, after, ...(treeMismatch ? { treeMismatch: true, revert: `node tools/rockbuilt/rb.mjs revert ${g.pr}` } : {}) };
+}
+
+// Runs the CI: local checks for an evaluated gate result and records them on the PR.
+export function runLocalCi(root, c, g, log = () => {}) {
+  let contract = null;
+  try { contract = g.contractRef ? ops.fileAt(c, 'AGENTS.md', g.contractRef) : null; } catch { contract = null; }
+  const r = contract == null
+    ? { ok: false, head: g.head, scope: g.ci.local.scope, e2e: g.ci.local.e2e, steps: [], secrets: null, detail: 'could not read AGENTS.md at the base' }
+    : localVerify(root, { headRef: g.headRef, head: g.head, baseSha: g.baseSha, contract, scope: g.ci.local.scope, e2e: g.ci.local.e2e, log });
+  try { ops.issueComment(c, g.pr, localCiComment(r)); } catch { /* the merge decision does not depend on the comment */ }
+  // A commit status that `rb protect` makes required in local mode: the GitHub button then
+  // refuses a PR the gate never verified. The gate itself never trusts it, it runs the checks.
+  try {
+    c.api('POST', `{repo}/statuses/${g.head}`, { body: { state: r.ok ? 'success' : 'failure', context: LOCAL_CI_CONTEXT, description: (r.ok ? `passed (${r.scope})` : r.detail || 'failed').slice(0, 140) } });
+  } catch { /* best effort, like the comment */ }
+  return r;
 }
 
 // rb revert <pr>: revert the squash commit on rb/revert-<pr> in a temporary worktree and open a PR.

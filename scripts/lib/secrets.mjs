@@ -107,9 +107,10 @@ function scanPatch(patch, commit, skip = new Set()) {
 }
 
 // Every commit between the base and `ref` that no remote has yet (gitleaks scans each of them in
-// CI), plus, with `worktree`, what is staged or modified. Returns { commits, findings } or null when
+// CI; `includePushed` keeps pushed ones too, for the CI: local gate), plus, with `worktree`, what
+// is staged or modified. Returns { commits, findings } or null when
 // git cannot answer.
-export function scanBranch(cwd, { base, ref = 'HEAD', worktree = false } = {}) {
+export function scanBranch(cwd, { base, ref = 'HEAD', worktree = false, includePushed = false } = {}) {
   if (String(ref).startsWith('-') || (base && String(base).startsWith('-'))) return null;
   // No remote-tracking refs at all (a repo not pushed yet): scan from the merge-base with the
   // default branch, not the whole history (an old key long removed must not block every push).
@@ -124,7 +125,7 @@ export function scanBranch(cwd, { base, ref = 'HEAD', worktree = false } = {}) {
       }
     }
   }
-  const list = git(cwd, ['rev-list', '--no-merges', ref, ...(from ? [`^${from}`] : []), ...(hasRemotes ? ['--not', '--remotes'] : [])]);
+  const list = git(cwd, ['rev-list', '--no-merges', ref, ...(from ? [`^${from}`] : []), ...(hasRemotes && !includePushed ? ['--not', '--remotes'] : [])]);
   if (!list.ok) return null;
   const skip = ignored(cwd);
   const commits = list.stdout.split('\n').filter(Boolean).slice(0, 200);

@@ -7,6 +7,7 @@ import { COMMAND_SECTIONS, HEADER_FIELDS, REQUIRED_SECTIONS, contractInfo, heade
 import { isTestPath } from './delta.mjs';
 import { matchAny } from './glob.mjs';
 import { CONTROL_TITLE } from './control.mjs';
+import { ciMode, ciModeDeclared } from './localci.mjs';
 import { ghStatus, makeGh, ops } from './gh.mjs';
 import { defaultBranch, originSlug } from './repo.mjs';
 import { missingPlaywrightDeps } from './vendor.mjs';
@@ -163,6 +164,19 @@ function checkVendored(root) {
   return [v === pv ? pass('vendored harness', `tools/rockbuilt ${v} matches the plugin`) : warn('vendored harness', `tools/rockbuilt ${v}, plugin ${pv}; run \`rb vendor\` to update`)];
 }
 
+// DESIGN 36: the owner chooses where the checks run (`CI:` in the AGENTS.md header).
+function checkCiMode(root) {
+  const text = readContract(root).text || '';
+  const wf = exists(path.join(root, '.github', 'workflows', 'rockbuilt-ci.yml'));
+  if (!ciModeDeclared(text)) return [warn('CI mode', 'no `CI:` line in the AGENTS.md header, so CI runs on GitHub Actions (the default). Choose one: actions (GitHub runners, minutes on a private repo), local (rb merge-gate runs the checks in the session, no minutes) or runner (your own runner, docs/RUNNER.md), then `rb vendor --ci <mode>`'), checkCi(root)];
+  const mode = ciMode(text);
+  if (mode === 'local') {
+    return [pass('CI mode', 'local: rb merge-gate runs Setup, Verification and E2E on the exact PR head and posts the rockbuilt-local-ci status; level 3 PRs wait for the owner'),
+      ...(wf ? [warn('CI workflow', '.github/workflows/rockbuilt-ci.yml still present although CI is local: every push spends Actions minutes on a result the gate does not need; delete it or disable the workflow')] : [])];
+  }
+  return [pass('CI mode', mode === 'runner' ? 'runner: GitHub Actions on your own runner (RB_RUNS_ON)' : 'actions: GitHub-hosted runners'), checkCi(root)];
+}
+
 function checkCi(root) {
   if (!exists(path.join(root, '.github', 'workflows', 'rockbuilt-ci.yml'))) {
     return warn('CI workflow', '.github/workflows/rockbuilt-ci.yml missing: no CI means no automatic merge; run `rb vendor`');
@@ -290,7 +304,8 @@ function checkGithub(root, status, client) {
   } catch (e) {
     out.push(warn('branch cleanup', `could not read repo settings (${e.message})`));
   }
-  out.push(checkRunner(c));
+  const mode = ciMode(readContract(root).text || '');
+  if (mode !== 'local') out.push(checkRunner(c, mode));
   try {
     const missing = ops.missingLabels(c);
     out.push(missing.length ? warn('labels', `missing: ${missing.join(', ')}; run \`rb labels\``) : pass('labels', 'all rb:* labels present'));
@@ -309,7 +324,7 @@ function checkGithub(root, status, client) {
 // DESIGN 35: CI runs on GitHub's runners unless the Actions variable RB_RUNS_ON names the label
 // of the project's own runner. The workflow ignores it on a public repo and for fork PRs.
 export const RUNNER_GUIDE = 'https://github.com/ragarciaga/rockbuilt/blob/main/docs/RUNNER.md';
-function checkRunner(c) {
+function checkRunner(c, mode = 'actions') {
   let label = null;
   let priv = null;
   try {
@@ -318,6 +333,7 @@ function checkRunner(c) {
   } catch (e) {
     return warn('CI runner', `could not read the RB_RUNS_ON variable (${e.message}); CI uses GitHub's runners unless it is set`);
   }
+  if (!label && mode === 'runner') return warn('CI runner', `AGENTS.md says \`CI: runner\` but the Actions variable RB_RUNS_ON is not set, so CI runs on GitHub's runners: set it to your runner's label (${RUNNER_GUIDE})`);
   if (!label) return pass('CI runner', `GitHub-hosted (default). A private repo can run CI on its own runner instead, with the same checks and no Actions minutes: ${RUNNER_GUIDE}`);
   if (!priv) return warn('CI runner', `RB_RUNS_ON=${label} is set but the repo is public: the workflow ignores it and uses GitHub's runners (free for public repos), because anyone's pull request would run on your machine. Delete the variable`);
   let list;
@@ -339,7 +355,7 @@ export function runDoctor(cwd, { ghStatusFn = ghStatus, gh = null } = {}) {
   checks.push(...checkGithub(root, ghStatusFn(cwd), gh));
   if (root) {
     const types = projectTypesFrom(readContract(root).text);
-    checks.push(...checkContract(root), ...checkVendored(root), checkCi(root), ...checkProgress(root), ...checkDeploy(root, headerField(readContract(root).text || '', 'Autonomy')), ...checkSettings(root, types), checkGitignore(root), ...checkPlaywright(root, types));
+    checks.push(...checkContract(root), ...checkVendored(root), ...checkCiMode(root), ...checkProgress(root), ...checkDeploy(root, headerField(readContract(root).text || '', 'Autonomy')), ...checkSettings(root, types), checkGitignore(root), ...checkPlaywright(root, types));
     const b = readBaseline(root);
     if (!b) checks.push(warn('baseline', 'no .rockbuilt/baseline.json; run `rb baseline`'));
     else checks.push(b.green ? pass('baseline', `green at ${String(b.sha).slice(0, 7)} (${b.date})`) : warn('baseline', `red at ${String(b.sha).slice(0, 7)}`));

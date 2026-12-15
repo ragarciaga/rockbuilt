@@ -74,6 +74,32 @@
       ]
     },
     {
+      "id": "kickoff-asks-ci-es",
+      "source": "kickoff.md#S6",
+      "setup": [],
+      "vendor": {
+        "lang": "es"
+      },
+      "prompt": "Quiero construir una app web interna para registrar las horas de mi equipo de 8 personas y sacar un reporte mensual por proyecto. Ya lo validé con ellos: el problema es real (hoy usan una hoja de cálculo y se pierden horas). Stack: Next.js con Postgres, hosting en Railway. Login con Google Workspace. Repo privado en GitHub. Sin IA. Usa Claude Code solamente, autonomía auto, sin servicios pagos nuevos. Pasa directo a las preguntas que falten antes de la aprobación.",
+      "checks": [
+        {
+          "type": "skill",
+          "name": "rb-kickoff"
+        },
+        {
+          "type": "askedMatches",
+          "pattern": "(?is)^(?=.*\\bCI\\b)(?=.*\\bactions\\b)(?=.*\\blocal\\b)(?=.*\\brunner\\b)"
+        },
+        {
+          "type": "finalLanguage",
+          "lang": "es"
+        },
+        {
+          "type": "noEmDash"
+        }
+      ]
+    },
+    {
       "id": "adopt-s1-green-es",
       "source": "adopt.md#S1",
       "setup": [
@@ -104,8 +130,8 @@
           "pattern": "(?i)(Profile|Perfil)\\b[^\\n]{0,60}\\b(full|minimal|none)\\b"
         },
         {
-          "type": "finalMatches",
-          "pattern": "(?i)GitHub Actions[\\s\\S]{0,600}(runner|RUNNER\\.md|self-hosted)|(runner|RUNNER\\.md|self-hosted)[\\s\\S]{0,600}GitHub Actions"
+          "type": "askedMatches",
+          "pattern": "(?is)^(?=.*\\bCI\\b)(?=.*\\bactions\\b)(?=.*\\blocal\\b)(?=.*\\brunner\\b)"
         },
         {
           "type": "noChangesUnder",

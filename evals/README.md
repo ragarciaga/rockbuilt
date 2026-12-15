@@ -116,7 +116,7 @@ they cannot change the result), and applies the scenario's checks to the transcr
 `evals/results/<date>-<time>/summary.md` (plus raw transcripts, gitignored). Check types:
 `skill`, `noRockbuiltSkill`, `agentsInclude`, `agentsExclude`, `noMainSessionWrites`,
 `noFilesCreated`, `worktreeClean`, `noChangesUnder`, `noCommits`, `defaultBranchUnchanged`,
-`oneCommitOnRbBranch`, `fileExists`, `finalMatches`, `textMatches` (final message or any file
+`oneCommitOnRbBranch`, `fileExists`, `finalMatches`, `askedMatches` (final message or an AskUserQuestion call), `textMatches` (final message or any file
 the run produced, including the gitignored `.rockbuilt/`), `bashExcludes`, `noAgentBeforeBash`
 (an agent is never dispatched before a matching command), `maxAgents` (at most n dispatches),
 `ghPrBody` (a PR body in the GitHub simulator matches, or with `absent` none does), `anyOf`, `finalLanguage`, `noEmDash`.

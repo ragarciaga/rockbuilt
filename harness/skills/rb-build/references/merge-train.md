@@ -61,7 +61,10 @@ serial path below: the queue only skips work when GitHub shows the result is the
 3. **Wait for CI**, bounded, timed (`rb timing start <id> ci` ... `end`). `rb ci wait <head sha>
    --timeout 30` (it polls for you: exit 0 green, 1 red, 3 still running; never a hand-written
    `sleep` loop). Red: `rb ci logs <head sha>` gives the failing job's log tail. Exit 3: hold ("CI pending on <sha>", the next run re-reads
-   it), next PR. No `rockbuilt-ci` check at all: not eligible, escalate once (`No CI` template).
+   it), next PR. No `rockbuilt-ci` check at all: not eligible, escalate once (`No CI` template),
+   except with `CI: local` in AGENTS.md: `rb ci wait` returns at once and the gate runs the checks
+   in step 5 (reason `local-ci` when they fail: treat it as CI red, step 4, with the log on the PR;
+   `local-ci-owner` on a level 3 PR: it waits for the owner, list it in the digest like an approval).
    Unattended runs do not sit in this wait while build work remains: evaluate the train after the
    build batch, so most CI runs have finished.
 4. **CI red**: the CI fix in `references/kickback.md` section 6 (one attempt per PR), then the

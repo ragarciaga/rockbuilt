@@ -99,11 +99,14 @@ Ask in the same message (batched, recommendation first):
 - **Paid services** already approved, with a monthly cap, or none. **Sensitive paths** beyond
   the built-in floor, if the map found any (for example a legacy billing folder).
 
-Show the full AGENTS.md draft (and the CLAUDE.md change) and get approval. In the same message,
-tell the user once, as a line and not a question (DESIGN 35): CI (`rockbuilt-ci`) runs on GitHub
-Actions runners by default; on a private repo that spends Actions minutes, and they can move it to
-their own runner with the same checks (docs/RUNNER.md in the Rockbuilt repo). The default stays
-until they change it. Write the approved
+- **CI: where the checks run** (DESIGN 36). Always ask; most owners do not know there is a
+  choice. `actions` (GitHub's runners: free on a public repo, Actions minutes on a private one),
+  `local` (the merge gate runs the same checks in the session before merging: no minutes, level 3
+  PRs wait for their merge) or `runner` (their own runner, docs/RUNNER.md). Wording and the
+  recommendation by visibility in `../rb-kickoff/references/ci-question.md`. Written as `CI:` in
+  the header (`rb vendor --ci`). If the repo already runs CI of its own, say it keeps running.
+
+Show the full AGENTS.md draft (and the CLAUDE.md change) and get approval. Write the approved
 AGENTS.md **before** Step 3: `rb vendor` never overwrites it and only installs its template
 when it is missing, and a template AGENTS.md would make the baseline run commands this repo
 does not have.
@@ -114,7 +117,7 @@ With `Profile: none` stop here: commit AGENTS.md and docs/current-state.md (Step
 `/rb-adopt` again vendors the harness the day the repo reaches real users.
 
 ```bash
-rb vendor --type <types from the map> --lang <lang> --tools <claude[,cursor][,codex]>
+rb vendor --type <types from the map> --lang <lang> --tools <claude[,cursor][,codex]> --ci <mode>
 ```
 
 (With the plugin or `../rockbuilt` path, see above.) It never overwrites project-owned files and
@@ -122,7 +125,8 @@ merges `.claude/settings.json` and MCP JSON. Report created, merged and skipped 
 rules in `Bash(cmd *)` style for every tool the repo's Verification and Setup commands use
 beyond npm (for example `Bash(uv *)`, `Bash(pytest *)`, `Bash(go *)`, `Bash(make *)`):
 subagents and routines cannot answer permission prompts. If the repo already has CI, keep it;
-`rockbuilt-ci` runs alongside, and the merge gate requires it.
+with `CI: actions` or `runner`, `rockbuilt-ci` runs alongside and the merge gate requires it; with
+`CI: local` the gate runs the checks itself.
 
 ## Step 4: Baseline ratchet
 

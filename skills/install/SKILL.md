@@ -63,7 +63,7 @@ Stop and tell the user, without changing anything, when:
 
 ## 2. First install: one batched question
 
-Ask once, in a single message (with AskUserQuestion when available, up to three questions), each
+Ask once, in a single message (with AskUserQuestion when available, up to four questions), each
 with the recommended option first and a one-line reason. Infer the recommendation from what you
 read, and accept "lo que recomiendes" as an answer.
 
@@ -77,13 +77,17 @@ read, and accept "lo que recomiendes" as an answer.
    (adds `.cursor/hooks.json`, `.cursor/mcp.json`, `.cursor/cli.json`), `codex` (experimental and
    untested: adds `.agents/skills`, `.codex/hooks.json` and generated agents).
 
-In a folder with no application code yet (only a README, notes or nothing), skip question 1:
-`/rb-kickoff` decides the type in its interview and re-runs vendor with `--type`.
+4. **CI: where the checks run** (DESIGN 36): `actions`, `local` or `runner`, always asked, with
+   the explanation and recommendation in
+   `${CLAUDE_PLUGIN_ROOT}/harness/skills/rb-kickoff/references/ci-question.md`.
 
-Then vendor (omit `--type` when question 1 was skipped):
+In a folder with no application code yet (only a README, notes or nothing), skip questions 1
+and 4: `/rb-kickoff` decides the type and asks about CI in its interview, and re-runs vendor.
+
+Then vendor (omit `--type` and `--ci` when those questions were skipped):
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/rb.mjs" vendor --type <web,ai,automation subset> --lang <lang> --tools claude[,cursor][,codex]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/rb.mjs" vendor --type <web,ai,automation subset> --lang <lang> --tools claude[,cursor][,codex] --ci <mode>
 ```
 
 ## 3. Update: no questions
@@ -109,6 +113,13 @@ every harness file is `unchanged` (a project updated before 0.13.1 still lacks t
   user's yes. When it needs GitHub Pro, it is a cost: say so, and on a refusal add
   `Branch protection: declined (<date>, <reason>)` to the AGENTS.md header in the same PR.
 
+- **CI mode** (`CI mode` WARN: no `CI:` line in the header): ask the CI question (DESIGN 36;
+  wording in `${CLAUDE_PLUGIN_ROOT}/harness/skills/rb-kickoff/references/ci-question.md`), even
+  when nothing else applies, and
+  re-run vendor with `--ci <answer>`. It writes the header line; with `local` it stops installing
+  `rockbuilt-ci.yml` and vendor WARNs when the old one is still there: delete it in the same PR,
+  on the user's yes.
+
 - **1.0 levels** (`contract 1.0` WARN): replace the "How the harness decides" paragraphs of
   AGENTS.md `## Autonomy` with the level text from `tools/rockbuilt/AGENTS.template.md`, add
   `Kickback budget: 2` to the header, and run `node tools/rockbuilt/rb.mjs labels` (level labels).
@@ -133,8 +144,7 @@ manifests) and merges `.claude/settings.json` and `.mcp.json`. Summarize its out
   merged JSON files, skipped project files.
 - Every `WARN`, `PENDING` and `MISSING` line, verbatim, with what to do about it.
 - The routing line added to CLAUDE.md and the protection decision, when section 3 applied them.
-- The `CI runner` line of `rb doctor`, as it is: GitHub Actions runners by default, or the
-  project's own runner (docs/RUNNER.md). Updating to 1.6.0 or later also says that CI now skips
+- The `CI mode` and `CI runner` lines of `rb doctor`, as they are. Updating to 1.6.0 or later also says that CI now skips
   E2E on tasks into a feature branch and on docs-only PRs, and no longer re-runs on the default
   branch after each merge.
 - `next:` lines (for web: `npm install -D -E @playwright/test @playwright/mcp` and

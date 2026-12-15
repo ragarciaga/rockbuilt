@@ -3,6 +3,7 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PROJECT_TYPES, isTemplate, projectTypesFrom, readContract, sectionCommands, setHeaderField } from './contract.mjs';
+import { CI_MODES, ciMode } from './localci.mjs';
 import { CliError, exists, pluginRoot, readText, toPosix } from './util.mjs';
 
 export { PROJECT_TYPES };
@@ -281,12 +282,13 @@ function v02Contract(root) {
   return Boolean(cmds && cmds.length);
 }
 
-export function vendorProject(root, { from, type, lang, tools } = {}) {
+export function vendorProject(root, { from, type, lang, tools, ci } = {}) {
   const src = from && from !== true ? path.resolve(from) : pluginRoot();
   if (!src) throw new CliError('cannot locate the Rockbuilt source: run from the plugin or pass --from <harness root>');
   if (!isDir(src)) throw new CliError(`harness root not found: ${src}`);
   const types = type !== undefined && type !== true ? normalizeTypes(type) : null;
   if (lang === true) throw new CliError('--lang needs a value, e.g. --lang es');
+  if (ci !== undefined && !CI_MODES.includes(String(ci))) throw new CliError(`--ci must be one of ${CI_MODES.join(', ')}`);
   const toolList = normalizeTools(tools);
 
   const r = { root, source: src, version: readVersion(src), tools: toolList, created: [], updated: [], unchanged: [], skipped: [], merged: [], missing: [], warnings: [], pending: [], customized: [], gitignoreAdded: [], web: null };
@@ -364,6 +366,9 @@ export function vendorProject(root, { from, type, lang, tools } = {}) {
   let ignoreLines = [...REQUIRED_IGNORES];
   const projectSrc = need('harness/project');
   let createdAgents = false;
+  // DESIGN 36: with `CI: local` the gate runs the checks itself; the Actions workflow would spend
+  // minutes on every push for a result nobody reads.
+  const localCi = (ci !== undefined ? String(ci) : ciMode(readContract(root).text)) === 'local';
   if (projectSrc) {
     for (const rel of walk(projectSrc)) {
       const relPosix = toPosix(rel);
@@ -377,6 +382,11 @@ export function vendorProject(root, { from, type, lang, tools } = {}) {
         const res = mergeJsonFile(dest, readFileSync(s, 'utf8'));
         if (res === 'invalid') r.warnings.push(`${relPosix} is not valid JSON; merge the harness entries by hand`);
         else note(res === 'merged' ? 'merged' : res === 'created' ? 'created' : 'unchanged', relPosix);
+        continue;
+      }
+      if (localCi && relPosix === '.github/workflows/rockbuilt-ci.yml') {
+        r.ciLocal = exists(dest) ? 'present' : 'skipped';
+        if (exists(dest)) r.warnings.push(`${relPosix} still runs on GitHub Actions although AGENTS.md says \`CI: local\`: delete it (or disable the workflow) to stop spending minutes`);
         continue;
       }
       if (harnessOwnedTemplate(relPosix)) { putOwned(s, relPosix); continue; }
@@ -401,6 +411,16 @@ export function vendorProject(root, { from, type, lang, tools } = {}) {
     if (types) { text = setHeaderField(text, 'Project type', types.join(', ')); r.customized.push('Project type'); }
     if (lang) { text = setHeaderField(text, 'Docs language', String(lang)); r.customized.push('Docs language'); }
     writeFileSync(file, text);
+  }
+  // The owner's answer to the CI question (kickoff, adopt, install): one header line, also on an
+  // existing contract, because the flag is the explicit choice.
+  if (ci !== undefined) {
+    const file = ['AGENTS.md', 'CLAUDE.md'].map((f) => path.join(root, f)).find((f) => exists(f));
+    if (file) {
+      const before = readFileSync(file, 'utf8');
+      const text = setHeaderField(before, 'CI', String(ci));
+      if (text !== before) { writeFileSync(file, text); r.customized.push(`CI: ${ci}`); }
+    }
   }
 
   // 4. Web overlay when the project type includes web.
@@ -457,6 +477,7 @@ export function vendorText(r) {
   if (r.unchanged.length) lines.push(`unchanged ${r.unchanged.length} harness file(s)`);
   lines.push(r.gitignoreAdded.length ? `.gitignore += ${r.gitignoreAdded.join(', ')}` : '.gitignore already complete');
   if (r.customized.length) lines.push(`contract set: ${r.customized.join(', ')}`);
+  if (r.ciLocal === 'skipped') lines.push('CI: local  .github/workflows/rockbuilt-ci.yml not installed (rb merge-gate runs the checks)');
   for (const m of r.missing) lines.push(`MISSING  ${m} not found in the source; skipped`);
   for (const w of r.warnings) lines.push(`WARN     ${w}`);
   for (const p of r.pending) lines.push(`PENDING  ${p}`);

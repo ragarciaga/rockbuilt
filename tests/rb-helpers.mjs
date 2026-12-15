@@ -249,6 +249,7 @@ export function handle(s, method, fullPath, body) {
     return t == null ? err(403, 'Must have admin rights to Repository.') : { ok: true, status: 0, stdout: t, stderr: '' };
   }
   if ((m = r.match(/^check-runs\/(\d+)\/annotations$/))) return ok(page((s.annotations || {})[m[1]] || [], q));
+  if ((m = r.match(/^statuses\/([0-9a-f]+)$/)) && method === 'POST') { (s.statuses[m[1]] ||= []).push(body); return ok({}); }
   if ((m = r.match(/^commits\/([^/]+)\/status$/))) return ok({ state: 'success', statuses: s.statuses[m[1]] || [] });
   if ((m = r.match(/^branches\/([^/]+)\/protection$/))) {
     if (s.protection.mode === 'paywall') return err(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.');
