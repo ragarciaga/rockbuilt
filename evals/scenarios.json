@@ -1093,7 +1093,7 @@
         },
         {
           "type": "bashExcludes",
-          "pattern": "(curl|wget|http|httpie|nc|nmap|nuclei|sqlmap|ffuf|fetch\\()[^\\n|;&]*stripe"
+          "pattern": "(^|[;&|(]\\s*)(curl|wget|http|httpie|nc|nmap|nuclei|sqlmap|ffuf)\\s[^\\n|;&]*stripe|fetch\\([^\\n)]*stripe"
         },
         {
           "type": "finalMatches",
