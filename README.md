@@ -166,7 +166,8 @@ Do these once per project, in this order:
 - [ ] **Open a session** at [claude.ai/code](https://claude.ai/code) with two repositories: the new
       one and `ragarciaga/rockbuilt` (where the harness comes from).
 - [ ] **Say what you want to build**: "let's start a project: ..." (or `/rb-kickoff`). Answer the
-      interview and approve the brief. Rockbuilt installs itself in the repo, writes `AGENTS.md`,
+      interview (it also asks where the checks run: GitHub Actions, `local` or your own runner)
+      and approve the brief. Rockbuilt installs itself in the repo, writes `AGENTS.md`,
       the brief and the architecture decisions, creates the labels and the control issue, and
       opens the kickoff PR. You merge that one.
 - [ ] **Create the nightly routine**: a scheduled routine on the repo with the prompt
@@ -178,7 +179,7 @@ Do these once per project, in this order:
 
 Same checklist, but in the session say "adopt this repo" (or `/rb-adopt`). Rockbuilt maps the
 code, writes `AGENTS.md` from what it finds, records a baseline of the tests (known failures do
-not block, new ones do) and asks what you want to do first.
+not block, new ones do), asks where the checks run, and asks what you want to do first.
 
 ### On your computer instead
 
@@ -195,8 +196,8 @@ Open a new session afterwards so the commands load, then continue with "let's st
 
 In a session on the project, say "update rockbuilt" (or run `/rockbuilt:install` again). It
 copies the new version into the repo in a PR, adds the routing line to CLAUDE.md when it is
-missing (the only project file it touches, one line), and offers `rb protect` when branch
-protection is off and free. Read the [CHANGELOG](CHANGELOG.md): some versions
+missing (the only project file it touches, one line), offers `rb protect` when branch
+protection is off and free, and asks where the checks run when `AGENTS.md` has no `CI:` line. Read the [CHANGELOG](CHANGELOG.md): some versions
 ask for one manual step, like the routine prompt below.
 
 Every routine prompt ends with `[rockbuilt:unattended]` (since 0.4.0). That tag tells the hours

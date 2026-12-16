@@ -20,8 +20,9 @@ El plugin es solo el instalador. Una vez por computador, dentro de Claude Code:
 ```
 
 Luego, en cada proyecto, abre Claude Code en la carpeta y escribe `/rockbuilt:install` (o
-"instala rockbuilt"). Te hace una sola pregunta con tres partes: tipo de proyecto, idioma de los
-documentos y si usas Cursor o Codex además de Claude Code.
+"instala rockbuilt"). Te hace una sola pregunta con cuatro partes: tipo de proyecto, idioma de los
+documentos, si usas Cursor o Codex además de Claude Code, y dónde corren las verificaciones
+(`actions`, `local` o `runner`, ver [Dónde corren las verificaciones](#dónde-corren-las-verificaciones-ci)).
 
 Rockbuilt se copia dentro del repo (`tools/rockbuilt/`, `.claude/skills/rb-*`,
 `.claude/agents/rb-*`, `AGENTS.md`, la CI). Así lo encuentran las rutinas en la nube, que no
@@ -32,7 +33,8 @@ PR; ese PR lo fusionas tú.
 nueva y abre el PR. Tus archivos (`AGENTS.md`, `CLAUDE.md`, `docs/`, `LESSONS.md`) nunca se
 sobrescriben. Hay una excepción: si a `CLAUDE.md` le falta la línea que manda los pedidos del chat
 por un skill, la agrega (solo esa línea, en el mismo PR). Además, si la protección de la rama está
-apagada y es gratis, te pregunta si la activa. Revisa el [CHANGELOG](../CHANGELOG.md): algunas versiones
+apagada y es gratis, te pregunta si la activa, y si `AGENTS.md` no dice dónde corre el CI (`CI:`),
+te pregunta cuál usar. Revisa el [CHANGELOG](../CHANGELOG.md): algunas versiones
 piden un paso a mano. Desde la 0.4.0, por ejemplo, el prompt de cada rutina termina en
 `[rockbuilt:unattended]`, y las rutinas creadas antes hay que editarlas.
 
@@ -50,7 +52,8 @@ piden un paso a mano. Desde la 0.4.0, por ejemplo, el prompt de cada rutina term
 4. Escribe "arranquemos un proyecto", "quiero construir ..." o `/rb-kickoff`; las tres hacen lo mismo. Si tienes notas, pégalas; si no,
    describe la idea. Puedes dictar por voz.
 5. Responde la entrevista, en rondas de preguntas con la opción recomendada primero. Incluye una
-   recomendación honesta de seguir o no, y si el proyecto necesita IA.
+   recomendación honesta de seguir o no, si el proyecto necesita IA y dónde corren las
+   verificaciones (GitHub Actions, `local` o un runner propio).
 6. Aprueba el brief. Rockbuilt instala el harness, llena `AGENTS.md`, escribe el brief y los
    ADRs, crea las etiquetas, el issue de control y el issue del esqueleto (la app arrancando con
    sus pruebas en verde), y abre el PR de arranque. Ese PR lo fusionas tú.
@@ -70,7 +73,8 @@ Los documentos existentes conservan su idioma, salvo que `AGENTS.md` diga otra c
 
 1. Abre Claude Code en el repo, corre `/rockbuilt:install` y fusiona el PR.
 2. Corre `/rb-adopt`. Un agente lee el código y deja el mapa en `docs/current-state.md`. Con eso
-   arma `AGENTS.md` con los comandos reales del repo y te lo muestra para aprobarlo.
+   arma `AGENTS.md` con los comandos reales del repo y te lo muestra para aprobarlo, junto con la
+   pregunta de dónde corren las verificaciones.
 3. Corre las pruebas actuales. Si algo falla, te propone dos caminos: registrar esas fallas como
    conocidas (no bloquean, pero la lista solo puede bajar) y abrir un issue para estabilizar, o
    estabilizar primero antes de construir. Tú decides.
