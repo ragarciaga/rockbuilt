@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="version" src="https://img.shields.io/badge/version-1.6.1-d97706"></a>
+  <a href="CHANGELOG.md"><img alt="version" src="https://img.shields.io/badge/version-1.7.0-d97706"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-57534e"></a>
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-supported-0f172a">
   <img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-0f172a">
@@ -217,6 +217,7 @@ Header lines at the top of the project's `AGENTS.md`. All have defaults.
 | `Profile: full` | `full` | `minimal` merges levels 1 and 2 on green CI and reviews only level 3 (verifier and security), for a tool only you use. `none` means no harness at all, for something that never reaches real users. Kickoff and adopt recommend one |
 | `Launch: 2026-12-10` | `not set` | The day real users arrive. Until an attack report exists, status and the digest remind you to run `/rb-attack` |
 | `Feature review: off` | `off` | `on` sends the level 2 tasks of a spec to `rb/feature-<NN-slug>` with the verifier, and runs the blind auditor and the security review once on the whole feature, in its PR to `main`. CI skips E2E on those tasks and runs it once on the feature PR |
+| `CI: local` | asked at kickoff, adopt and update (`actions` when missing) | Where the checks run. `actions`: GitHub's runners. `local`: the merge gate runs Setup, Verification and E2E itself on the exact PR head before merging, no Actions minutes; level 3 PRs wait for you. `runner`: Actions on your own runner ([docs/RUNNER.md](docs/RUNNER.md)) |
 | `CI scope: full` | `auto` | `auto` lets docs-only PRs pass with a secret scan and skips E2E on tasks into a feature branch. `full` runs everything on every PR |
 
 Two optional sections take one command per line. `## Deploy check` runs after every merge when the
@@ -372,9 +373,9 @@ docs/progress.md missed merges, and whether CLAUDE.md sends chat requests throug
 A night with one or two tasks used roughly 1 to 3 dollars of plan usage in my tests, measured at
 API prices. It runs on my Claude subscription, so nothing extra is billed. GitHub Actions on a
 private repository has a monthly quota of minutes. CI runs when a PR opens or gets a new push,
-docs-only PRs get a short check, and E2E runs once per feature. If the quota still falls short, CI
-can run on your own runner (Railway or a server with Docker) with the same checks and no Actions
-minutes: [docs/RUNNER.md](docs/RUNNER.md). GitHub's runners stay the default.
+docs-only PRs get a short check, and E2E runs once per feature. Kickoff and adopt ask where the
+checks run: GitHub's runners (the default), `local` (the merge gate runs them in the session, no
+minutes at all) or your own runner (Railway or a server with Docker, [docs/RUNNER.md](docs/RUNNER.md)).
 
 Branch protection on a private repository needs GitHub Pro, 4 dollars a month. I have not bought
 it; the merge gate does the same job meanwhile. Any other cost, like a paid API or hosting, comes
@@ -397,7 +398,7 @@ a week of hours kept by hand. Details in [docs/GUIA.md](docs/GUIA.md).
 
 ## Status
 
-Version 1.6.1. 1.6 makes CI cheaper without checking less: E2E runs once per feature, docs-only PRs get a short check, nothing re-runs on `main` after a merge, and CI can move to your own runner. 1.5 adds `/rb-attack`: before real users arrive, it attacks the live system once,
+Version 1.7.0. 1.7 asks at kickoff where the checks run, and adds `CI: local`: the merge gate runs them itself, with no Actions minutes. 1.6 makes CI cheaper without checking less: E2E runs once per feature, docs-only PRs get a short check, nothing re-runs on `main` after a merge, and CI can move to your own runner. 1.5 adds `/rb-attack`: before real users arrive, it attacks the live system once,
 inside a scope I approve, and every critical finding blocks the launch until fixed. 1.4 adds modes for complex work: time-boxed explorations that never merge,
 calibration loops gated by the eval, one audit per feature, and a review profile per project.
 1.3 checks safety steps before the reviewers, keeps reviewers from seeing each

@@ -19,7 +19,8 @@ import { findingsText, scanBranch } from './lib/secrets.mjs';
 import { identityLine, reviewDelta } from './lib/delta.mjs';
 import { e2ePlan, onlyCommands, parseShard, shardCommands } from './lib/e2e.mjs';
 import { ciScope } from './lib/ciscope.mjs';
-import { mergeGate, prKind, revertPr } from './lib/merge.mjs';
+import { evaluateGate, mergeGate, prKind, revertPr, runLocalCi } from './lib/merge.mjs';
+import { LOCAL_CI_CONTEXT, ciMode } from './lib/localci.mjs';
 import { parseDelegations, recordDelegation, revokeDelegations } from './lib/approval.mjs';
 import { projectState, stateText } from './lib/state.mjs';
 import { dependencyCheck, depsText } from './lib/deps.mjs';
@@ -41,7 +42,7 @@ import { vendorProject, vendorText } from './lib/vendor.mjs';
 import { addWorktree, listWorktrees, removeWorktree } from './lib/worktree.mjs';
 
 export const COMMANDS = {
-  vendor: 'Install or update the harness  [--tools claude,cursor,codex] [--type web,ai,automation] [--lang es] [--from <harness root>]',
+  vendor: 'Install or update the harness  [--tools claude,cursor,codex] [--type web,ai,automation] [--lang es] [--ci actions|local|runner] [--from <harness root>]',
   init: 'Alias of vendor',
   doctor: 'Environment, contract, vendored version, CI, protection mode, labels, control issue',
   'verify-cmds': 'Commands from an AGENTS.md section  [Verification|E2E|Evals|Setup|Run|Seed|"Deploy check"|"Security probes"]; E2E only: [--shard i/n] (CI) or [--only a.spec.ts,b.spec.ts] [--grep "title"] (local)',
@@ -65,6 +66,7 @@ export const COMMANDS = {
   sync: 'Mark tasks done from merged PRs, delete merged rb/* branches, repair labels  [--run <id>]',
   gh: `REST GitHub layer  <op> [--repo owner/name]; ops: ${Object.keys(GH_OPS).join(', ')}`,
   'merge-gate': 'Merge a PR only if every gate condition holds  <pr> --run <id> | --human-approved [--dry-run]',
+  'ci-local': 'CI: local projects: run the checks the gate would run for a PR, record them on it, merge nothing  <pr> (exit 1 when they fail)',
   revert: 'Open a revert PR for a merged PR  <pr>',
   control: 'ensure: find or create the control issue',
   lock: 'acquire --run <id> | release --run <id> | status',
@@ -199,7 +201,7 @@ const handlers = {
   },
 
   vendor({ cwd, flags }) {
-    const r = vendorProject(projectRoot(cwd), { from: flags.from, type: flags.type, lang: flags.lang, tools: flags.tools });
+    const r = vendorProject(projectRoot(cwd), { from: flags.from, type: flags.type, lang: flags.lang, tools: flags.tools, ci: flags.ci });
     return { data: r, text: vendorText(r), code: 0 };
   },
 
@@ -598,8 +600,11 @@ const handlers = {
       // true before rockbuilt-ci or rockbuilt-e2e exists: wait for the required ones too.
       let required = ['rockbuilt-ci'];
       try { if (e2ePlan(readContract(root).text).has) required.push('rockbuilt-e2e'); } catch { required = ['rockbuilt-ci']; }
+      // CI: local (DESIGN 36): nothing to wait for; the gate runs the checks before merging.
+      const local = ciMode(readContract(root).text || '') === 'local';
       for (;;) {
         const checks = ops.checks(c, sha);
+        if (local && !checks.some((x) => x.name === 'rockbuilt-ci')) return { data: { sha, checks, local: true, green: null }, text: `CI: local, no Actions run on ${sha.slice(0, 7)}: rb merge-gate runs the checks before it merges (rb ci-local <pr> to run them now)`, code: 0 };
         const done = checks.length > 0 && required.every((n) => checks.some((x) => x.name === n)) && checks.every((x) => x.status === 'completed');
         if (done) {
           const red = checks.filter((x) => !['success', 'neutral', 'skipped'].includes(x.conclusion));
@@ -746,11 +751,25 @@ const handlers = {
     return { data, text: json(data), code: 0 };
   },
 
+  'ci-local'({ cwd, positionals, flags, io }) {
+    const root = requireRepoRoot(cwd);
+    const pr = positionals[0];
+    if (!pr) throw new CliError('usage: rb ci-local <pr>', 2);
+    const c = client(root, flags, io);
+    const g = evaluateGate(root, c, pr, { humanApproved: true, dryRun: true });
+    if (!g.ci || !g.ci.local) {
+      const why = g.ci && g.ci.mode === 'local' ? 'GitHub Actions already ran rockbuilt-ci on this head; its result decides' : `AGENTS.md says CI: ${g.ci ? g.ci.mode : 'actions'}; the checks run on GitHub`;
+      return { data: { pr: g.pr, mode: g.ci ? g.ci.mode : 'actions', ran: false }, text: `#${g.pr}: nothing to run locally (${why})`, code: 0 };
+    }
+    const r = runLocalCi(root, c, g, flags.json ? () => {} : io.err);
+    return { data: { pr: g.pr, mode: 'local', ran: true, ...r }, text: `#${g.pr} local CI ${r.ok ? 'passed' : 'failed'} on ${String(r.head).slice(0, 7)} (scope ${r.scope}): ${r.detail}`, code: r.ok ? 0 : 1 };
+  },
+
   'merge-gate'({ cwd, positionals, flags, io }) {
     const root = requireRepoRoot(cwd);
     const pr = positionals[0];
     if (!pr) throw new CliError('usage: rb merge-gate <pr> --run <id> | --human-approved [--dry-run]', 2);
-    const r = mergeGate(root, client(root, flags, io), pr, { dryRun: Boolean(flags['dry-run']), run: stringFlag(flags, 'run') || null, humanApproved: Boolean(flags['human-approved']) });
+    const r = mergeGate(root, client(root, flags, io), pr, { dryRun: Boolean(flags['dry-run']), run: stringFlag(flags, 'run') || null, humanApproved: Boolean(flags['human-approved']), log: flags.json ? () => {} : io.err });
     // PLAN-1.0 C4: a PR held for the owner starts the human-wait phase; CI minutes stop counting.
     if (!r.merged && !flags['dry-run'] && r.task && (r.reasons || []).some((x) => (x.rule === 'approval' && /needs the owner|does not name/.test(x.detail)) || x.rule === 'human-only' || (x.rule === 'blocking-label' && /needs-human|hold/.test(x.detail)))) autoPhase(mainCheckoutRoot(root), r.task, 'wait');
     if (r.merged && r.task) {
@@ -1016,7 +1035,9 @@ const handlers = {
     // strict would refuse each of them and bring back one CI run per PR. The gate enforces the
     // up-to-date rule itself. rockbuilt-e2e too when the project has E2E, so the GitHub button
     // cannot merge while E2E still runs (3d_brain #266).
-    const contexts = ['rockbuilt-ci', ...(e2ePlan(readContract(root).text || '').has ? ['rockbuilt-e2e'] : [])];
+    // CI: local (DESIGN 36): no Actions check exists; the gate posts the rockbuilt-local-ci status.
+    const text = readContract(root).text || '';
+    const contexts = ciMode(text) === 'local' ? [LOCAL_CI_CONTEXT] : ['rockbuilt-ci', ...(e2ePlan(text).has ? ['rockbuilt-e2e'] : [])];
     try {
       c.api('PUT', `{repo}/branches/${encodeURIComponent(branch)}/protection`, {
         body: { required_status_checks: { strict: false, contexts }, enforce_admins: false, required_pull_request_reviews: null, restrictions: null },

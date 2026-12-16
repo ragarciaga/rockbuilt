@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.7.0 (2026-12-15)
+
+You choose where the checks run (DESIGN 36).
+
+- **Kickoff, adopt and the update ask about CI.** Every new or adopted project, and every update of
+  one without the setting, asks where the checks run, explains the three options with their costs,
+  recommends one from the repo's visibility, and continues with your answer. It is written as `CI:`
+  in the AGENTS.md header (`rb vendor --ci actions|local|runner`).
+- **`CI: local`.** The merge gate runs the checks itself, right before merging: it fetches the exact
+  PR head, scans every commit of the PR for secrets, and runs `## Setup`, `## Verification` and
+  (when the scope needs it) `## E2E` in a clean copy, with the commands from AGENTS.md on the base
+  branch, never the PR's. The result goes on the PR as a comment and as the commit status
+  `rockbuilt-local-ci`. No Actions minutes; it works with your computer off from a cloud session or
+  a routine. Level 3 PRs wait for your merge, because the checks run where the agent runs. If GitHub
+  Actions did run `rockbuilt-ci` on the PR, that result decides.
+- `rb ci-local <pr>` runs the same checks without merging, for a PR you merge by hand.
+- In local mode `rb vendor` does not install `rockbuilt-ci.yml` (and warns when an old one is still
+  there), `rb protect` requires the `rockbuilt-local-ci` status, and `rb ci wait` returns at once.
+- `rb doctor` reports the CI mode, warns until you choose one, and warns when `CI: runner` has no
+  `RB_RUNS_ON` variable.
+
+Updating: the update asks the CI question once. Nothing changes if you answer `actions`.
+
 ## 1.6.1 (2026-12-11)
 
 - **The secret scan works in organization repos without a license.** `rockbuilt-ci` ran the gitleaks

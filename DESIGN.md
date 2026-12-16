@@ -1584,8 +1584,8 @@ Feature review had consolidated the reviews of a feature, never its CI.
    `runner/` holds an ephemeral, sudo-less image that drops its registration token before the
    job; `docs/RUNNER.md` covers Railway and a Docker server. `rb doctor` reports the runner mode,
    warns about the variable on a public repo and about a label with no runner online (jobs would
-   wait and nothing would merge). Kickoff, adopt and the install update tell the user the default
-   once, without asking.
+   wait and nothing would merge). Kickoff, adopt and the install update now ask where the checks
+   run (section 36).
 7. **Not done.** Bookkeeping still pushes after every item (durability, section 17); with the docs
    scope each of those runs is one short job. Draft PRs were considered and dropped: task PRs open
    only after their reviews pass, so there is no review churn to skip.
@@ -1596,3 +1596,43 @@ Feature review had consolidated the reviews of a feature, never its CI.
    queue push each commit not yet on the default branch, a manual run the whole history; `--redact`
    keeps a found secret out of the log. `runner-image.yml` builds `runner/` on change and monthly.
    Evidence: the field project in #99 ran without a secret scan from 2026-12-01 to 2026-12-10.
+
+## 36. Where the checks run: the CI question (1.7.0)
+
+Evidence: application-scoring-engine (1.5.2, private, organization on the free plan). After the
+Actions minutes ran out, the owner disabled the `rockbuilt-ci` workflow on 2026-12-10 and decided
+on 2026-12-13 to "launch without CI, every PR verified locally before the owner merges". From
+Dec 10 to 15 about 90 of 96 PRs were merged by hand with no check run on their head (sampled:
+#253, #284, #331, #363, #398, #404). The gate could not merge anything, so every merge skipped it,
+and the local verification was not recorded anywhere. The owner never knew there was a choice:
+kickoff and adopt only told the default (section 35.6).
+
+1. **The question.** Kickoff (Round E), adopt (Step 2) and the install update (when the header
+   has no `CI:` line) ask the owner where the checks run, with the three options explained and a
+   recommendation from the repo's visibility, and continue with the answer. `rb vendor --ci
+   <mode>` writes `CI: actions | local | runner` in the AGENTS.md header. No line, or an unknown
+   value, reads as `actions`; `rb doctor` warns until the owner chooses.
+2. **`actions` and `runner`** are section 35: GitHub Actions on GitHub's runners or on the
+   project's own (`RB_RUNS_ON`). `rb doctor` warns when `CI: runner` has no variable.
+3. **`local`.** `rb merge-gate` runs the checks itself, after every other rule passed and right
+   before merging: it fetches the PR head into a private ref and refuses a head other than the
+   evaluated SHA, scans every commit of the PR for secrets (`base..head`, pushed or not), then runs
+   `## Setup`, `## Verification` and, when the scope is `full` and AGENTS.md has one, `## E2E` in a
+   clean worktree of that exact commit, with the commands from AGENTS.md at the base (A5), never
+   the PR's, with the session's GitHub and Claude credentials removed from the environment.
+   Verification follows the known-failures ratchet when the base has one. The scope
+   (section 35.1) still applies: a `docs` PR gets the secret scan only. The result goes on the PR
+   (a comment with each command, exit code and the tail of a failure) and as the commit status
+   `rockbuilt-local-ci`; the lock is renewed after a long run. `rb ci-local <pr>` does the same
+   without merging, for the owner who merges by hand.
+4. **What `local` gives up, and what keeps it safe.** The checks run where the agent runs, so they
+   are not independent of it as an Actions run is. Therefore: a level 3 PR in local mode never
+   merges by the gate alone; it needs the owner (`--human-approved`), and the gate still runs the
+   checks. If GitHub Actions did run `rockbuilt-ci` on the head, its result decides and nothing
+   runs locally. The gate never trusts the `rockbuilt-local-ci` status; it exists so that `rb
+   protect` can require it and the GitHub button refuses a PR nobody verified.
+5. **Minutes.** In local mode `rb vendor` does not install `rockbuilt-ci.yml` and warns when one
+   is left (it never deletes it); `rb doctor` warns too, because every push would still spend
+   minutes. A local run costs session time (Setup plus Verification, at most
+   `RB_LOCAL_CI_TIMEOUT_MIN`, 45 by default, per command) and works with the owner's computer off
+   when the run is a cloud session or a routine.

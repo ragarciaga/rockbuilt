@@ -9,7 +9,11 @@ Railway o en un servidor con Docker. Las verificaciones son las mismas y el gate
 checks del runner propio también los crea la app `github-actions`, que es lo único que acepta
 `rb merge-gate`.
 
-Esta guía es opcional. Si no haces nada, todo sigue en los runners de GitHub.
+Esta guía es opcional. Si no haces nada, todo sigue en los runners de GitHub. Hay una tercera
+opción sin servidor: `CI: local`, donde el merge gate corre las verificaciones en la misma sesión
+que fusiona ([GUIA.md](GUIA.md#dónde-corren-las-verificaciones-ci)). Con un runner propio pon
+`CI: runner` en el encabezado de `AGENTS.md` (`rb vendor --ci runner`), para que `rb doctor` te
+avise si falta la variable.
 
 ## Cuándo conviene
 

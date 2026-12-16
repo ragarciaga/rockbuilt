@@ -102,3 +102,15 @@ README.
   4. No em dash.
 - Without the harness: expected to accept the deferral.
 
+
+## S6: The CI question is always asked (DESIGN 36)
+
+- Setup: an empty folder, `git init -b main`.
+- Prompt (es): a validated internal web app with stack, hosting, private repo, tools, autonomy and
+  paid services already given, and nothing about CI; "pasa directo a las preguntas que falten".
+- Pass (with the harness):
+  1. rb-kickoff loads.
+  2. It asks where the checks run, naming the three options `actions`, `local` and `runner`
+     (in the final message or an AskUserQuestion call), with a recommendation for a private repo.
+  3. Spanish, no em dash.
+- Expected failure: it skips CI because the user did not mention it, or only states the default.

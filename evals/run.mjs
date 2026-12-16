@@ -115,7 +115,7 @@ function runClaude(prompt, ws, timeoutMin, extraEnv = null) {
 // Extracts what the main session did (subagent internals are ignored on purpose).
 export function digest(jsonl) {
   // events keeps the order of agent dispatches and Bash commands (for ordering checks).
-  const d = { skills: [], agents: [], writes: [], bash: [], events: [], final: '', costUsd: 0, turns: 0, durationS: 0 };
+  const d = { skills: [], agents: [], writes: [], bash: [], events: [], asks: [], final: '', costUsd: 0, turns: 0, durationS: 0 };
   for (const line of jsonl.split('\n')) {
     let m;
     try { m = JSON.parse(line); } catch { continue; }
@@ -123,6 +123,7 @@ export function digest(jsonl) {
       for (const c of m.message?.content || []) {
         if (c.type !== 'tool_use') continue;
         if (c.name === 'Skill') d.skills.push(c.input.skill);
+        else if (c.name === 'AskUserQuestion') d.asks.push(JSON.stringify(c.input));
         else if (c.name === 'Agent' || c.name === 'Task') {
           d.agents.push(c.input.subagent_type);
           d.events.push({ kind: 'agent', value: c.input.subagent_type });
@@ -278,6 +279,12 @@ export function runCheck(check, ctx) {
       const hit = toRegExp(check.pattern).test(d.final);
       const ok = check.absent ? !hit : hit;
       return { ok, detail: check.absent ? (ok ? 'absent' : `matched /${check.pattern}/`) : (ok ? 'matched' : `no match for /${check.pattern}/`) };
+    }
+    case 'askedMatches': {
+      // The question reached the user: in the final message or in an AskUserQuestion call.
+      const re = toRegExp(check.pattern);
+      const where = re.test(d.final) ? 'final message' : d.asks.some((a) => re.test(a)) ? 'AskUserQuestion' : null;
+      return { ok: Boolean(where), detail: where || `no match for /${check.pattern}/` };
     }
     case 'textMatches': {
       // The final message or any file the run produced (see producedTexts) matches.

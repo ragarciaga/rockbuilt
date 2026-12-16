@@ -59,6 +59,8 @@ handle what the user can fix and the gate cannot:
   `/rb-build #<issue>` to re-review; never edit the lines yourself.
 - **Conflict**: stop; offer to rebuild the task (`/rb-build #<issue>`).
 - **CI pending or red**: say which check; offer to wait or to run the CI fix via `/rb-build`.
+  With `CI: local` there is no Actions check: the gate runs the checks when it merges (reason
+  `local-ci` with the failing command when they fail); `rb ci-local <pr>` runs them without merging.
 - **Stop switch on**: say where it is set (`rb stop status`); the user removes `rb:stop` first.
 - **Missing review lines** on a code PR: not eligible; offer `/rb-build #<issue>`.
 - **`security`** (the diff needs the security review and the PR never had it, typical for PRs
