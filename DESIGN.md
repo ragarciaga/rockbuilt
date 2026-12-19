@@ -1636,3 +1636,43 @@ kickoff and adopt only told the default (section 35.6).
    minutes. A local run costs session time (Setup plus Verification, at most
    `RB_LOCAL_CI_TIMEOUT_MIN`, 45 by default, per command) and works with the owner's computer off
    when the run is a cloud session or a routine.
+
+## 37. Orchestrator-only commands (1.8.0)
+
+Evidence: cg-servicio-tecnico #68, a follow-up of a security reading. In cloud sessions the
+network proxy injects the Supabase Management API token into every process, so any subagent
+(implementer, verifier, auditor) could run the project's production migration command
+`npm run db:aplicar` and apply migrations to production. AGENTS.md said the command runs only
+after the merge and with the owner's "aprobado", but only the orchestrator's discipline enforced
+it. The guard already refused the privileged rb subcommands to subagents (section 13), and had no
+way to learn the project's own.
+
+1. **The line.** `## Autonomy` takes an optional `Orchestrator-only commands: <prefix>, <prefix>`
+   next to `Sensitive paths:`, parsed by `parseAutonomy` (`orchestratorOnlyCommands`). `none` or
+   no line means none. The guard reads it from AGENTS.md (fallback CLAUDE.md) at the nearest
+   ancestor of the session's directory, through the vendored `lib/contract.mjs`; without that
+   file it has no list (a tripwire, section 13).
+2. **The rule.** Any subagent role, read-only or write, any name (`agent_type`, `subagent_type`
+   or `ROCKBUILT_ROLE`). The main session is never affected.
+   - Token check: every simple command, after the usual splitting (`;`, `&&`, `||`, `|`,
+     subshells, `$( )`, here-documents read by a shell) and unwrapping (`bash -c`, `sh -c`,
+     `eval`, `FOO=1`, `env`, `xargs`, `timeout`, ...), is refused when its words start with the
+     prefix's words: so extra spaces and extra arguments (`-- --dry-run`) do not help. The first
+     word matches by command name (`/usr/bin/npm`), a path word also as `./x` or `/abs/.../x`.
+   - Text fallback, for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a
+     here-string or a pipe into a shell, `node -e` importing the script, a variable holding the
+     name): when the line names the prefix, or its last word when that word is a name (it has
+     `:`, `/`, `.` or `-`, so `supabase db push` does not catch `git push`), the line is refused
+     unless every command on it only reads (`cat`, `grep`, `rg`, `head`, `ls`, `echo`, `find`
+     without `-exec`, `git grep/log/show/diff/blame`). `grep -n db:aplicar package.json` stays
+     allowed; `grep db:aplicar x && npm test` does not (run the read on its own line).
+     Word boundaries keep `npm run db:aplicar-local` apart from `npm run db:aplicar`.
+3. **No bypass through the contract.** A declared Verification or E2E command that a read-only
+   role may run as written (section 13) does not lift the rule: both checks run after that
+   exception is granted.
+4. **The line cannot be edited away by a subagent.** AGENTS.md and CLAUDE.md are protected files
+   (`PROTECTED_FILES`): no subagent may Edit or Write them or touch them from the shell.
+5. **Limit.** It names commands, not credentials: a subagent that rebuilds the same API call by
+   hand (`curl` to the Management API) is not caught. The real fix for that is a token the
+   subagent's process cannot reach; until the platform offers one, the line closes the path that
+   exists in the project's own scripts.

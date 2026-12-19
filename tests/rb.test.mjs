@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main } from '../scripts/rb.mjs';
-import { sectionCommands } from '../scripts/lib/contract.mjs';
+import { parseAutonomy, sectionCommands } from '../scripts/lib/contract.mjs';
 import { PROGRESS_LIMITS, ROUTING_RULE, checkProgress, runDoctor } from '../scripts/lib/doctor.mjs';
 import { planBatches } from '../scripts/lib/parallel.mjs';
 import { coverage, parseRequirements, parseTasks, taskProblems } from '../scripts/lib/spec.mjs';
@@ -230,6 +230,19 @@ test('sectionCommands ignores headings inside fences and handles CRLF', () => {
 });
 
 // ---------- tasks ----------
+
+test('parseAutonomy: Orchestrator-only commands, none, absent, and prose below the keys (DESIGN 37)', () => {
+  const head = '# P\n\n## Autonomy\nSensitive paths: supabase/**\nPaid services: none\n';
+  const tail = '\nHow the harness decides:\n\n- **Level 1** (docs, styles, copy): merged on green CI.\n\n## Out of scope\n- x\n';
+  const a = parseAutonomy(`${head}Orchestrator-only commands: \`npm run db:aplicar\`, node scripts/db-aplicar.mjs   # production\n${tail}`);
+  assert.deepEqual(a.orchestratorOnlyCommands, ['npm run db:aplicar', 'node scripts/db-aplicar.mjs']);
+  assert.deepEqual(a.paidServices, [], 'the level bullets are not Paid services');
+  assert.deepEqual(a.sensitivePaths, ['supabase/**']);
+  assert.deepEqual(parseAutonomy(`${head}Orchestrator-only commands: none\n${tail}`).orchestratorOnlyCommands, []);
+  assert.deepEqual(parseAutonomy(`${head}${tail}`).orchestratorOnlyCommands, [], 'absent means none');
+  assert.deepEqual(parseAutonomy(`${head}Orchestrator-only commands: <prefixes only the main session runs, or "none">\n`).orchestratorOnlyCommands.filter((x) => !x.includes('none')), []);
+  assert.deepEqual(parseAutonomy(`${head}Orchestrator-only commands:\n- npm run db:aplicar\n- supabase db push\n${tail}`).orchestratorOnlyCommands, ['npm run db:aplicar', 'supabase db push']);
+});
 
 test('parseTasks: fields, decision log ignored, header', () => {
   const p = parseTasks(TASKS);

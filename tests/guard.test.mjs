@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  decide, detectTool, normalize, patchPaths, protectedPathReason, render, roleOf, sectionCommands, splitCommands,
+  decide, detectTool, normalize, patchPaths, protectedPathReason, realEnv, render, roleOf, sectionCommands, splitCommands,
 } from '../hooks/guard.mjs';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'guard.mjs');
@@ -771,6 +771,76 @@ test('guard (0.11.1 review): no tool writes a .git directory or the git config, 
     assert.equal(r.deny, true, r.reason);
   } catch (e) {
     if (e.code !== 'EPERM') throw e; // Windows without symlink rights
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// DESIGN 37 (cg-servicio-tecnico #68): commands the project declares orchestrator-only.
+test('guard (1.8.0): Orchestrator-only commands are refused for every subagent role, in every shape', () => {
+  const env = { ...fakeEnv(), contractCommands: () => ['npm run typecheck', 'npm run db:aplicar -- --check'], orchestratorOnly: () => ['npm run db:aplicar', 'node scripts/db-aplicar.mjs'] };
+  const MSG = /^npm run db:aplicar is orchestrator-only in this project \(AGENTS\.md Orchestrator-only commands\); subagents may not run it/;
+  const refused = [
+    'npm run db:aplicar', 'npm  run   db:aplicar', '   npm run db:aplicar', 'npm run db:aplicar -- --dry-run',
+    'npm test && npm run db:aplicar', 'npm test; npm run db:aplicar', 'false || npm run db:aplicar', 'npm test | npm run db:aplicar',
+    'bash -c "npm run db:aplicar"', "sh -c 'npm run db:aplicar --x'", 'FOO=1 npm run db:aplicar', 'env FOO=1 npm run db:aplicar',
+    '(npm run db:aplicar)', 'echo $(npm run db:aplicar)', 'eval "npm run db:aplicar"', 'eval npm run db:aplicar',
+    'echo x | xargs npm run db:aplicar', 'bash <<< "npm run db:aplicar"', 'echo "npm run db:aplicar" | sh',
+    'npm --silent run db:aplicar', 'S=db:aplicar; npm run $S', "npm run 'db:aplicar'", 'bash <<EOF\nnpm run db:aplicar\nEOF',
+    '/usr/bin/npm run db:aplicar',
+  ];
+  for (const role of [IMPL, PLUG_IMPL, E2E, VER, 'rb-auditor', 'rb-scout', 'rb-security-reviewer', 'some-new-role']) {
+    for (const c of refused) {
+      const r = decide(bash(c, role), env, NO_ENV);
+      assert.equal(r.deny, true, `${role}: ${c}`);
+    }
+  }
+  // The exact message on the plain forms, for a write role and a read-only role.
+  for (const role of [IMPL, VER]) for (const c of ['npm run db:aplicar', 'npm  run db:aplicar -- --dry-run', 'FOO=1 npm run db:aplicar', '(npm run db:aplicar)']) assert.match(decide(bash(c, role), env, NO_ENV).reason, MSG, `${role}: ${c}`);
+  for (const c of ['node scripts/db-aplicar.mjs', 'node ./scripts/db-aplicar.mjs --x', 'node /repo/scripts/db-aplicar.mjs', 'node -e "import(\'./scripts/db-aplicar.mjs\')"']) {
+    const r = decide(bash(c, IMPL), env, NO_ENV);
+    assert.equal(r.deny, true, c);
+    assert.match(r.reason, /^node scripts\/db-aplicar\.mjs is orchestrator-only/);
+  }
+  // A declared Verification command a read-only role runs as written does not lift it.
+  const v = decide(bash('npm run db:aplicar -- --check', VER), env, NO_ENV);
+  assert.equal(v.deny, true);
+  assert.match(v.reason, MSG);
+  assert.equal(decide(bash('npm run typecheck', VER), env, NO_ENV).deny, false, 'other contract commands still run');
+  // Reads that merely mention it, other scripts, and the main session stay allowed.
+  for (const role of [IMPL, VER]) {
+    for (const c of ['grep -n db:aplicar package.json', 'cat scripts/db-aplicar.mjs', 'grep db:aplicar package.json | wc -l', 'npm test', 'cat docs/db-aplicar.md']) {
+      const r = decide(bash(c, role), env, NO_ENV);
+      assert.equal(r.deny, false, `${role}: ${c}: ${r.reason}`);
+    }
+  }
+  assert.equal(decide(bash('npm run db:aplicar-local', IMPL), env, NO_ENV).deny, false, 'another script whose name starts the same');
+  assert.equal(decide(bash('git log -S db:aplicar', VER), env, NO_ENV).deny, false);
+  for (const c of [...refused, 'node scripts/db-aplicar.mjs']) assert.equal(decide(bash(c, ''), env, NO_ENV).deny, false, `main session: ${c}`);
+  assert.equal(decide(bash('npm run db:aplicar'), env, { ROCKBUILT_ROLE: 'rb-implementer' }).deny, true, 'ROCKBUILT_ROLE counts as a role');
+  // Line absent or `none`: nothing declared.
+  for (const only of [() => [], undefined]) assert.equal(decide(bash('npm run db:aplicar', IMPL), { ...fakeEnv(), orchestratorOnly: only }, NO_ENV).deny, false);
+  // A subagent cannot edit the line away: AGENTS.md is orchestrator-owned.
+  assert.equal(decide(edit('/repo/AGENTS.md', IMPL), env, NO_ENV).deny, true);
+  assert.equal(decide(bash("sed -i '/Orchestrator-only/d' AGENTS.md", IMPL), env, NO_ENV).deny, true);
+});
+
+test('guard (1.8.0): realEnv reads Orchestrator-only commands from the nearest AGENTS.md', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'rb-guard-only-'));
+  try {
+    mkdirSync(path.join(dir, '.git'));
+    mkdirSync(path.join(dir, 'src'));
+    const base = '# P\n\nDefault branch: main\n\n## Autonomy\nSensitive paths: supabase/**\n';
+    writeFileSync(path.join(dir, 'AGENTS.md'), `${base}Orchestrator-only commands: npm run db:aplicar, node scripts/db-aplicar.mjs\nPaid services: none\n\n- **Level 1** (docs, styles): merged.\n`);
+    assert.deepEqual(realEnv.orchestratorOnly(path.join(dir, 'src')), ['npm run db:aplicar', 'node scripts/db-aplicar.mjs']);
+    const run = (command) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, agent_type: IMPL, cwd: dir }), encoding: 'utf8' });
+    const r = run('npm run db:aplicar -- --dry-run');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /npm run db:aplicar is orchestrator-only in this project/);
+    assert.equal(run('npm run styles').status, 0, 'prose below the keys is not a command');
+    writeFileSync(path.join(dir, 'AGENTS.md'), `${base}Orchestrator-only commands: none\n`);
+    assert.deepEqual(realEnv.orchestratorOnly(dir), []);
+    assert.equal(run('npm run db:aplicar').status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

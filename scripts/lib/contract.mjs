@@ -83,7 +83,8 @@ export function sectionCommands(text, name) {
   return commands;
 }
 
-const AUTONOMY_KEYS = { 'sensitive paths': 'sensitivePaths', 'tier a paths': 'tierAPaths', 'paid services': 'paidServices' };
+// Orchestrator-only commands (DESIGN 37): command prefixes no subagent may run (the guard reads them).
+const AUTONOMY_KEYS = { 'sensitive paths': 'sensitivePaths', 'tier a paths': 'tierAPaths', 'paid services': 'paidServices', 'orchestrator-only commands': 'orchestratorOnlyCommands' };
 
 function splitValues(value) {
   return value
@@ -94,21 +95,24 @@ function splitValues(value) {
 
 // "## Autonomy" keys: values on the same line and/or following bullet lines until the next key.
 export function parseAutonomy(text) {
-  const out = { sensitivePaths: [], tierAPaths: [], paidServices: [] };
+  const out = { sensitivePaths: [], tierAPaths: [], paidServices: [], orchestratorOnlyCommands: [] };
   const body = sectionBody(text, 'Autonomy');
   if (!body) return out;
   let current = null;
   for (const raw of body) {
     const line = raw.replace(/\s+#.*$/, '');
-    const m = line.match(/^\s*(?:[-*]\s+)?([A-Za-z][A-Za-z ]*?)\s*:\s*(.*)$/);
+    const m = line.match(/^\s*(?:[-*]\s+)?([A-Za-z][A-Za-z -]*?)\s*:\s*(.*)$/);
     const key = m ? AUTONOMY_KEYS[m[1].toLowerCase()] : null;
     if (key) {
       current = key;
       out[key].push(...splitValues(m[2]));
       continue;
     }
-    if (!line.trim()) continue;
+    // A blank line or any other prose ends the key: the level bullets below the keys are not values
+    // (they leaked into Paid services before 1.8.0, and would have become orchestrator-only commands).
+    if (!line.trim()) { current = null; continue; }
     if (current && /^\s*([-*]\s+|\s{2,})/.test(line)) out[current].push(...splitValues(line));
+    else current = null;
   }
   return out;
 }

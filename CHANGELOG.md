@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.0 (2026-12-19)
+
+Commands only the main session may run (DESIGN 37).
+
+- **`Orchestrator-only commands:` in AGENTS.md.** A new optional line in `## Autonomy`, next to
+  `Sensitive paths:`, lists command prefixes separated by commas (for example
+  `npm run db:aplicar, node scripts/db-aplicar.mjs`); `none` or no line means none. The guard
+  refuses them to every subagent (implementer, verifier, auditor, any role): chained, inside
+  `bash -c`, a subshell or `eval`, behind `FOO=1`, `env` or `xargs`, with extra spaces or more
+  arguments (`-- --dry-run`). A line that only mentions the command and does nothing but read
+  (`grep -n db:aplicar package.json`, `cat scripts/db-aplicar.mjs`) stays allowed; any other line
+  that names it is refused, so a pipe into a shell or a variable holding the name does not get
+  through. A declared Verification command does not lift the rule. The main session is never
+  affected.
+- The Autonomy parser stops a key at the next blank line or prose line: the level bullets under
+  the keys no longer read as `Paid services` values.
+
+Updating: nothing changes until you add the line. Projects with a production command a subagent
+could run (a migration, a deploy script) should add it.
+
 ## 1.7.0 (2026-12-15)
 
 You choose where the checks run (DESIGN 36).

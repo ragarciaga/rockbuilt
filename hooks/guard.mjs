@@ -12,14 +12,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Secret scan on push (rockbuilt #44): lib/secrets.mjs next to the vendored guard, or
 // scripts/lib/secrets.mjs in the plugin. Missing or broken: no scan (the guard is a tripwire).
-let secretsLib = null;
-{
+// The contract parser (lib/contract.mjs, same places) reads the AGENTS.md Autonomy lines (DESIGN 37).
+async function loadLib(file) {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  for (const p of [path.join(here, 'lib', 'secrets.mjs'), path.join(here, '..', 'scripts', 'lib', 'secrets.mjs')]) {
+  for (const p of [path.join(here, 'lib', file), path.join(here, '..', 'scripts', 'lib', file)]) {
     if (!existsSync(p)) continue;
-    try { secretsLib = await import(pathToFileURL(p).href); break; } catch { secretsLib = null; }
+    try { return await import(pathToFileURL(p).href); } catch { /* try next */ }
   }
+  return null;
 }
+const secretsLib = await loadLib('secrets.mjs');
+const contractLib = await loadLib('contract.mjs');
 
 // ---------- roles ----------
 
@@ -591,6 +594,62 @@ const PRIVILEGED_RB_TEXT = new RegExp(
 // "git"/"gh" as a command word anywhere (also git.exe); not .github, git-foo, src/git/.
 const GIT_WORD_RE = /(^|[^\w.-])(git|gh)(\.exe)?(?![\w./\\-])/i;
 
+// ---------- orchestrator-only commands (DESIGN 37) ----------
+
+// AGENTS.md `Orchestrator-only commands:` prefixes, as words.
+function prefixWords(prefixes) {
+  return (prefixes || []).map((p) => ({ text: String(p).trim().replace(/\s+/g, ' '), words: splitCommands(String(p))[0] || [] })).filter((p) => p.words.length);
+}
+const normTok = (x) => String(x).replace(/\\/g, '/').replace(/^(\.\/)+/, '');
+function tokenMatches(word, want, first) {
+  if (first) return commandName(word) === commandName(want);
+  const a = normTok(word);
+  const b = normTok(want);
+  return a === b || (b.includes('/') && a.endsWith(`/${b}`));
+}
+// The prefix this simple command (already unwrapped) starts with, token by token, or null.
+function orchestratorOnlyPrefix(words, prefixes) {
+  for (const p of prefixes) {
+    if (words.length >= p.words.length && p.words.every((t, i) => tokenMatches(words[i], t, i === 0))) return p.text;
+  }
+  return null;
+}
+// Text fallback for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a here-string
+// or a pipe into a shell, `node -e` requiring the script, a variable holding the name): the line
+// mentions the prefix, or its last word when that word is a name rather than a verb (it has :, /,
+// . or -), and some command on it is not a plain read. A line that only reads stays allowed.
+const MENTION_READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'ls', 'wc', 'diff', 'find', 'stat', 'file', 'cd', 'echo', 'nl']);
+function onlyReads(src) {
+  for (const raw of splitCommands(src)) {
+    const seg = parseSegment(raw);
+    if (!seg.words.length) continue;
+    const u = unwrap(seg.words);
+    if (u.inner !== undefined || u.wrappers.length) return false;
+    if (!u.words.length) continue;
+    const name = commandName(u.words[0]);
+    if (name === 'find' && u.words.some((x) => FIND_BAD.has(x.toLowerCase()))) return false;
+    if (name === 'git') {
+      const g = parseGit(u.words);
+      if (!['grep', 'log', 'show', 'diff', 'blame'].includes(g.sub) || g.globals.length) return false;
+      continue;
+    }
+    if (!MENTION_READERS.has(name)) return false;
+  }
+  return true;
+}
+const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wordIn = (flat, w) => new RegExp(`(^|[^\\w:.-])${escapeRe(w)}(?![\\w:.-])`).test(flat);
+function mentionedPrefix(src, prefixes) {
+  const flat = src.replace(/['"\\]/g, '').replace(/\s+/g, ' ');
+  for (const p of prefixes) {
+    if (wordIn(flat, p.text)) return p.text;
+    const last = normTok(p.words[p.words.length - 1]);
+    if (p.words.length > 1 && /[:/.-]/.test(last) && wordIn(flat, last)) return p.text;
+  }
+  return null;
+}
+const orchestratorOnlyReason = (prefix) => `${prefix} is orchestrator-only in this project (AGENTS.md Orchestrator-only commands); subagents may not run it`;
+
 // ---------- per-segment rules ----------
 
 const INTERPRETERS = new Set([
@@ -1034,6 +1093,10 @@ function checkCommandString(src, role, ctx, depth = 0) {
         return 'reading .env files through an interpreter is not allowed';
       }
     }
+    if (role) {
+      const pre = orchestratorOnlyPrefix(u.words, cur.orchestratorOnly());
+      if (pre) return orchestratorOnlyReason(pre);
+    }
     // Token-level twin of the GIT_WORD_RE text check: quotes or escapes spliced into the word
     // (g''it, g\\it) survive the text regex but not the tokenizer (3d_brain T10, 2026-10-14).
     const gitWord = isWrite ? u.words.find((x) => ['git', 'gh'].includes(commandName(x))) : null;
@@ -1043,6 +1106,12 @@ function checkCommandString(src, role, ctx, depth = 0) {
     if (!reason && isWrite) reason = writeRoleSegmentReason(inner, role, cur);
     if (!reason && isRead && !cur.contractWhole) reason = readonlySegmentReason(seg, role, cur);
     if (reason) return reason;
+  }
+  // Text fallback (DESIGN 37), after the token check gave its plainer message. It runs also for a
+  // declared Verification command run as written: the contract never lifts this rule.
+  if (depth === 0 && role) {
+    const named = mentionedPrefix(src, ctx.orchestratorOnly());
+    if (named && !onlyReads(src)) return `${orchestratorOnlyReason(named)} (a line that mentions it may only read it: cat, grep, git log)`;
   }
   for (const sub of embeddedSubstitutions(src)) {
     const reason = checkCommandString(sub, role, cur, depth + 1);
@@ -1204,6 +1273,11 @@ export const realEnv = {
     if (ref) return [ref.replace(/^refs\/remotes\/origin\//, '')];
     return ['main', 'master'];
   },
+  // AGENTS.md `Orchestrator-only commands:` (DESIGN 37). No contract parser: none (tripwire).
+  orchestratorOnly(dir) {
+    if (!contractLib || typeof contractLib.parseAutonomy !== 'function') return [];
+    return contractLib.parseAutonomy(contractText(dir) || '').orchestratorOnlyCommands || [];
+  },
   // Commands declared in the contract that read-only roles may run verbatim.
   contractCommands(dir) {
     const text = contractText(dir);
@@ -1240,6 +1314,7 @@ function makeCtx(cwd, env) {
         return !HARNESS_PATHS.test(relReal) && statSync(real).isFile();
       } catch { return false; }
     },
+    orchestratorOnly: () => cached(`only:${cwd}`, () => prefixWords(typeof env.orchestratorOnly === 'function' ? env.orchestratorOnly(cwd) : [])),
     contractCommand: (text) => {
       if (typeof env.contractCommands !== 'function') return false;
       const cmds = cached(`contract:${cwd}`, () => (env.contractCommands(cwd) || []).map(squash));
