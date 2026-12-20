@@ -851,7 +851,7 @@ test('guard (1.8.0 review): reads and linters of an orchestrator-only script sta
   const env = { ...fakeEnv(), orchestratorOnly: () => ['npm run db:aplicar', 'node scripts/db-aplicar.mjs'] };
   const allowed = [
     [IMPL, 'sed -n 1,80p scripts/db-aplicar.mjs'], [IMPL, "sed -n '/main/,/^}/p' scripts/db-aplicar.mjs"],
-    [IMPL, "awk 'NR<50' scripts/db-aplicar.mjs"], [IMPL, 'less scripts/db-aplicar.mjs'], [IMPL, 'more scripts/db-aplicar.mjs'],
+    [IMPL, "awk 'NR<50' scripts/db-aplicar.mjs"], [IMPL, 'head -n 40 scripts/db-aplicar.mjs'],
     [IMPL, 'npx eslint scripts/db-aplicar.mjs'], [IMPL, 'npx prettier --check scripts/db-aplicar.mjs'],
     [IMPL, 'npx tsc --noEmit -p . && npx eslint scripts/db-aplicar.mjs'], [IMPL, 'npx vitest run tests/db-aplicar.test.mjs'],
     [IMPL, 'grep -e db-aplicar.mjs package.json'], [VER, 'git status scripts/db-aplicar.mjs'], [VER, 'cat scripts//db-aplicar.mjs'],
@@ -951,4 +951,35 @@ test('guard (1.8.0 re-review): run-time names that cannot be the declared script
     'node --test $(git ls-files scripts)', 'node $(cat list.txt)', 'npm run "$SCRIPT"', 'npm --prefix "$DIR" run "$S"', 'yarn "$S"',
   ];
   for (const c of refused) assert.equal(decide(bash(c, IMPL), env, NO_ENV).deny, true, c);
+});
+
+// Third review of 1.8.0 (d99986b): assignments, pagers, gawk -W and @, checker module options.
+test('guard (1.8.0 third review): no assignment, pager, gawk -W or module-loading checker on a line naming the command', () => {
+  const env = { ...fakeEnv(), orchestratorOnly: () => ['npm run db:aplicar', 'node scripts/db-aplicar.mjs'] };
+  const refused = [
+    "LESSOPEN='|npm run db:aplicar %s' less package.json", "LESSOPEN='|node scripts/db-aplicar.mjs' cat x",
+    'NODE_OPTIONS=--import=./scripts/db-aplicar.mjs npx eslint .', 'X=1 grep db:aplicar package.json',
+    'env X=1 cat scripts/db-aplicar.mjs', "export LESSOPEN='|npm run db:aplicar'; cat x", 'declare -x X=db:aplicar; cat x',
+    'less scripts/db-aplicar.mjs', 'more scripts/db-aplicar.mjs',
+    "gawk -W source='BEGIN{}' scripts/db-aplicar.mjs", 'gawk -W exec=prog.awk scripts/db-aplicar.mjs', "gawk -Wsource=x scripts/db-aplicar.mjs",
+    "gawk 'BEGIN{f=\"system\"; @f(\"npm run db:aplicar\")}'",
+    'npx eslint -c evil.cjs scripts/db-aplicar.mjs', 'npx eslint --config=evil.cjs scripts/db-aplicar.mjs', 'npx eslint -f ./fmt.cjs scripts/db-aplicar.mjs',
+    'npx eslint --format ./fmt.cjs scripts/db-aplicar.mjs', 'npx eslint --plugin x scripts/db-aplicar.mjs', 'npx eslint --rulesdir r scripts/db-aplicar.mjs',
+    'npx eslint --resolve-plugins-relative-to . scripts/db-aplicar.mjs', 'npx prettier --plugin ./p.mjs --check scripts/db-aplicar.mjs',
+    'npx jest --globalSetup ./scripts/db-aplicar.mjs', 'npx jest --setupFiles ./scripts/db-aplicar.mjs', 'npx jest --setupFilesAfterEach x scripts/db-aplicar.mjs',
+    'npx vitest run --reporter ./scripts/db-aplicar.mjs', 'npx jest --reporters x scripts/db-aplicar.mjs', 'npx vitest --environment ./scripts/db-aplicar.mjs',
+    'npx jest --testEnvironment ./scripts/db-aplicar.mjs', 'npx jest --transform x scripts/db-aplicar.mjs', 'npx --node-options=--import=./scripts/db-aplicar.mjs eslint .',
+    'npm exec --node-options=--require=./scripts/db-aplicar.mjs -- tsc', 'tsc -r ./scripts/db-aplicar.mjs', 'npx tsc --require scripts/db-aplicar.mjs',
+    'npx vitest --import ./scripts/db-aplicar.mjs', 'npx eslint --loader ./scripts/db-aplicar.mjs .',
+  ];
+  for (const c of refused) assert.equal(decide(bash(c, IMPL), env, NO_ENV).deny, true, c);
+  const allowed = [
+    'npx eslint scripts/db-aplicar.mjs', 'npx tsc --noEmit -p . && npx eslint scripts/db-aplicar.mjs', 'npx vitest run scripts/db-aplicar.test.mjs',
+    'npx vitest run tests/db-aplicar.test.mjs scripts/db-aplicar.mjs', 'sed -n 1,80p scripts/db-aplicar.mjs', 'cat scripts/db-aplicar.mjs',
+    "awk -F: -v n=3 'NR<n' scripts/db-aplicar.mjs", 'npx prettier --check scripts/db-aplicar.mjs',
+  ];
+  for (const c of allowed) {
+    const r = decide(bash(c, IMPL), env, NO_ENV);
+    assert.equal(r.deny, false, `${c}: ${r.reason}`);
+  }
 });

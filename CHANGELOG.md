@@ -14,7 +14,9 @@ Commands only the main session may run (DESIGN 37).
   A line that names the command runs only commands on an allowlist that never run it: reads
   (`grep -n db:aplicar package.json`, `sed -n 1,80p scripts/db-aplicar.mjs`) and checkers
   (`npx eslint scripts/db-aplicar.mjs`, `tsc`, `vitest`) stay allowed, and any wrapper or runner
-  (`setsid`, `npx cross-env`, `yarn node`) is refused. Braces expand (`npm run db:aplica{r,}`).
+  (`setsid`, `npx cross-env`, `yarn node`) is refused, as are a variable set in front of a
+  command (`LESSOPEN=`), pagers, gawk `-W` and checker options that load a module (`--config`,
+  `--plugin`, `--require`). A declared script should run its main only as the entry point. Braces expand (`npm run db:aplica{r,}`).
   Run-time names that cannot be the script stay allowed (`node "$ROOT/scripts/check-pwa.mjs"`,
   `node --test $(git ls-files 'scripts/*.test.mjs')`); `npm run "$SCRIPT"` is refused. A declared Verification
   command does not lift the rule. The main session is never affected. It names commands, not the

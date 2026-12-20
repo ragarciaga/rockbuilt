@@ -695,7 +695,8 @@ function orchestratorOnlyPrefix(words, prefixes) {
 // the line mentions a prefix (its text, its last word when that is a name, or the file name of a
 // script prefix, brace and glob aware), every command on it must be on this allowlist of commands
 // that never run the script; anything else is refused, wrappers and runners included.
-const PLAIN_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'wc', 'diff', 'stat', 'file', 'ls', 'cd', 'echo', 'nl', 'grep', 'egrep', 'fgrep']);
+// No pagers: less and more run LESSOPEN and `!` commands.
+const PLAIN_READERS = new Set(['cat', 'head', 'tail', 'wc', 'diff', 'stat', 'file', 'ls', 'cd', 'echo', 'nl', 'grep', 'egrep', 'fgrep']);
 // They read or import the project's files and tests, not the script as a program.
 const CHECKERS = new Set(['eslint', 'prettier', 'tsc', 'vitest', 'jest']);
 const SED_PRINT = /^(\d+|\$|\/[^/]*\/)(,(\d+|\$|\/[^/]*\/|\+\d+))?p$/;
@@ -721,25 +722,30 @@ function sedPrintOnly(args) {
   }
   return scripts.every((s) => s.split(/[;\n]/).every((x) => !x.trim() || SED_PRINT.test(x.trim())));
 }
-// awk only with an inline program that starts nothing: no -f/-e/--source/--exec or other options
-// beyond -v, -F and -W (their values skipped), and no system(, | or > in the program.
+// awk only with an inline program that starts nothing: no option but -v and -F (their values
+// skipped; no -W, which takes gawk's source= and exec), and no system(, |, > or @ (gawk's
+// indirect calls) in the program.
 function awkSafe(args) {
   let prog = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '-v' || a === '-F' || a === '-W') { i++; continue; }
-    if (/^-[vFW]./.test(a)) continue;
+    if (a === '-v' || a === '-F') { i++; continue; }
+    if (/^-[vF]./.test(a)) continue;
     if (a === '--') { prog = args[i + 1] ?? null; break; }
     if (a.startsWith('-')) return false;
     prog = a;
     break;
   }
-  return prog !== null && !/system\s*\(|[|>]/.test(prog);
+  return prog !== null && !/system\s*\(|[|>@]/.test(prog);
 }
+// Options that make a checker (or npm/npx) load a module of the caller's choice.
+const MODULE_OPTIONS = new Set(['-c', '--config', '-f', '--format', '--plugin', '--rulesdir', '--resolve-plugins-relative-to', '--globalsetup', '--setupfiles', '--setupfilesaftereach', '--setupfilesafterenv', '--reporter', '--reporters', '--environment', '--testenvironment', '--transform', '--node-options', '-r', '--require', '--import', '--loader']);
+const loadsModule = (args) => args.some((a) => MODULE_OPTIONS.has(a.split('=')[0].toLowerCase()));
 function nonRunner(w) {
   const name = commandName(w[0]);
   const args = w.slice(1);
-  if (PLAIN_READERS.has(name) || CHECKERS.has(name)) return true;
+  if (PLAIN_READERS.has(name)) return true;
+  if (CHECKERS.has(name)) return !loadsModule(args);
   if (name === 'rg') return !args.some((a) => a === '--pre' || a.startsWith('--pre='));
   if (name === 'find') return !args.some((a) => FIND_BAD.has(a.toLowerCase()));
   if (name === 'git') {
@@ -749,23 +755,25 @@ function nonRunner(w) {
   }
   if (PKG_RUNNERS.has(name)) {
     const t = args.find((a) => !a.startsWith('-'));
-    return Boolean(t) && CHECKERS.has(commandName(t));
+    return Boolean(t) && CHECKERS.has(commandName(t)) && !loadsModule(args);
   }
   if (name === 'npm' || name === 'pnpm') {
     const pos = args.filter((a) => !a.startsWith('-'));
-    return pos[0] === 'exec' && Boolean(pos[1]) && CHECKERS.has(commandName(pos[1]));
+    return pos[0] === 'exec' && Boolean(pos[1]) && CHECKERS.has(commandName(pos[1])) && !loadsModule(args);
   }
   if (name === 'sed') return sedPrintOnly(args);
   if (name === 'awk' || name === 'gawk') return awkSafe(args);
   return false;
 }
-// Every command on the line is on the allowlist, with no wrapper and no output to a file (a script
-// written now could run on the next line, where the guard no longer sees the name).
+// Every command on the line is on the allowlist, with no wrapper, no variable set in front of it
+// (LESSOPEN, NODE_OPTIONS and the like make a reader run a program) and no output to a file (a
+// script written now could run on the next line, where the guard no longer sees the name).
 function onlyNonRunners(src) {
   for (const raw of splitCommands(src)) {
     const seg = parseSegment(raw);
     if (seg.redirects.some((r) => r.output && !isDevNull(r.target))) return false;
     if (!seg.words.length) continue;
+    if (/^[A-Za-z_]\w*=/.test(seg.words[0])) return false;
     const u = unwrap(seg.words);
     if (u.inner !== undefined || u.wrappers.length) return false;
     if (u.words.length && !nonRunner(u.words)) return false;

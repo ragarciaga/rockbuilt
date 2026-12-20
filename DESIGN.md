@@ -1671,18 +1671,25 @@ way to learn the project's own.
      `:`, `/`, `.` or `-`, so `supabase db push` does not catch `git push`; braces expand), or,
      for a script prefix, the script's file name in any word (normalized, brace and glob aware).
      Word boundaries keep `npm run db:aplicar-local` apart. Such a line is allowed only if every
-     command on it is on an allowlist of commands that never run the script, with no wrapper and
-     no output redirected to a file (a script written now would run on the next line, where the
-     name is gone):
-     `cat`, `head`, `tail`, `less`, `more`, `wc`, `diff`, `stat`, `file`, `ls`, `cd`, `echo`,
+     command on it is on an allowlist of commands that never run the script, with no wrapper, no
+     variable assignment in front of it (`LESSOPEN=`, `NODE_OPTIONS=`; `env`, `export` and
+     `declare` are not on the list either) and no output redirected to a file (a script written
+     now would run on the next line, where the name is gone). No pagers: `less` and `more` run
+     `LESSOPEN` and `!` commands. The list:
+     `cat`, `head`, `tail`, `wc`, `diff`, `stat`, `file`, `ls`, `cd`, `echo`,
      `nl`, `grep`/`egrep`/`fgrep`; `rg` without `--pre`; `find` without `-exec`, `-execdir`,
      `-ok`, `-delete` or `-fprint`; `git status/log/show/diff/blame/grep` without global options,
      `--ext-diff` or `--output`; `eslint`, `prettier` (also `--write`), `tsc`, `vitest` and
      `jest`, directly or through `npx`/`bunx`/`pnpx` or `npm exec`/`pnpm exec` (they import the
-     project's files and tests, not the script as a program); `sed` when every `-e` or
+     project's files and tests, not the script as a program), without an option that loads a
+     module of the caller's choice (`-c`, `--config`, `-f`, `--format`, `--plugin`, `--rulesdir`,
+     `--resolve-plugins-relative-to`, `--globalSetup`, `--setupFiles*`, `--reporter(s)`,
+     `--environment`, `--testEnvironment`, `--transform`, `--node-options`, `-r`, `--require`,
+     `--import`, `--loader`); `sed` when every `-e` or
      `--expression` value and the first bare script are only `<range>p` (no `-i`, `-f`, `e` or
-     `w`); `awk` with an inline program and no option but `-v`, `-F`, `-W` (values skipped), and
-     no `system(`, `|` or `>` in the program. Anything else is refused because it is not on the
+     `w`); `awk` with an inline program and no option but `-v` and `-F` (values skipped; no `-W`,
+     which takes gawk's `source=` and `exec`), and no `system(`, `|`, `>` or `@` (gawk's indirect
+     calls) in the program. Anything else is refused because it is not on the
      list, so a new wrapper or runner needs no rule of its own.
    - Names built at run time: while a prefix starting with npm, pnpm, yarn or bun is declared, a
      package command or `run` script word holding `$` or a backtick is refused (`npm run db:$X`,
@@ -1711,6 +1718,9 @@ way to learn the project's own.
    file, or write a new file that imports the script's exports, then run that. A subagent can
    also rebuild the API call by hand (`curl` to the Management API). The guard catches none of
    these; the reviews and `rb risk` see the diff only after the fact, once the command already
-   ran. The real fix is a credential the subagent's process cannot reach; until the platform
+   ran. A declared script should run its main only when it is the entry point (as
+   `import.meta.url === pathToFileURL(process.argv[1]).href` does), so that a checker or a test
+   that imports it cannot apply anything. The real fix is a credential the subagent's process
+   cannot reach; until the platform
    offers one, the line closes the paths that exist in the project's own scripts and the obvious
    ways to call them.
