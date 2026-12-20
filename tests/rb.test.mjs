@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main } from '../scripts/rb.mjs';
-import { sectionCommands } from '../scripts/lib/contract.mjs';
+import { parseAutonomy, sectionCommands } from '../scripts/lib/contract.mjs';
 import { PROGRESS_LIMITS, ROUTING_RULE, checkProgress, runDoctor } from '../scripts/lib/doctor.mjs';
 import { planBatches } from '../scripts/lib/parallel.mjs';
 import { coverage, parseRequirements, parseTasks, taskProblems } from '../scripts/lib/spec.mjs';
@@ -230,6 +230,50 @@ test('sectionCommands ignores headings inside fences and handles CRLF', () => {
 });
 
 // ---------- tasks ----------
+
+test('parseAutonomy: Orchestrator-only commands, none, absent, and prose below the keys (DESIGN 37)', () => {
+  const head = '# P\n\n## Autonomy\nSensitive paths: supabase/**\nPaid services: none\n';
+  const tail = '\nHow the harness decides:\n\n- **Level 1** (docs, styles, copy): merged on green CI.\n\n## Out of scope\n- x\n';
+  const a = parseAutonomy(`${head}Orchestrator-only commands: \`npm run db:aplicar\`, node scripts/db-aplicar.mjs   # production\n${tail}`);
+  assert.deepEqual(a.orchestratorOnlyCommands, ['npm run db:aplicar', 'node scripts/db-aplicar.mjs']);
+  assert.deepEqual(a.paidServices, [], 'the level bullets are not Paid services');
+  assert.deepEqual(a.sensitivePaths, ['supabase/**']);
+  assert.deepEqual(parseAutonomy(`${head}Orchestrator-only commands: none\n${tail}`).orchestratorOnlyCommands, []);
+  assert.deepEqual(parseAutonomy(`${head}${tail}`).orchestratorOnlyCommands, [], 'absent means none');
+  assert.deepEqual(parseAutonomy(`${head}Orchestrator-only commands: <prefixes only the main session runs, or "none">\n`).orchestratorOnlyCommands.filter((x) => !x.includes('none')), []);
+  assert.deepEqual(parseAutonomy(`${head}Orchestrator-only commands:\n- npm run db:aplicar\n- supabase db push\n${tail}`).orchestratorOnlyCommands, ['npm run db:aplicar', 'supabase db push']);
+});
+
+test('parseAutonomy (1.8.0 review): blank lines, comments and a lead-in never drop the bullets', () => {
+  const sec = (body) => parseAutonomy(`# P\n\n## Autonomy\n${body}\n\nHow the harness decides:\n\n- **Level 1** (docs, styles): merged.\n  no agent review.\n\n## Out of scope\n- x\n`);
+  const want = ['supabase/**', 'scripts/db-*'];
+  assert.deepEqual(sec('Sensitive paths:\n\n- supabase/**\n- scripts/db-*').sensitivePaths, want, 'key, blank, bullets');
+  assert.deepEqual(sec('Sensitive paths:\n- supabase/**\n\n- scripts/db-*').sensitivePaths, want, 'blank between bullets');
+  assert.deepEqual(sec('Sensitive paths:\n- supabase/**\n  # the migrations\n- scripts/db-*').sensitivePaths, want, 'indented comment between bullets');
+  assert.deepEqual(sec('Sensitive paths:\nThese always get the full review:\n- supabase/**\n- scripts/db-*').sensitivePaths, want, 'lead-in prose after an empty key');
+  assert.deepEqual(sec('Sensitive paths:\n- supabase/**\n- scripts/db-*\nPaid services: none').paidServices, [], 'the level text is never a value');
+  assert.deepEqual(sec('Sensitive paths: supabase/**\nSome prose here.\n- not/a/path').sensitivePaths, ['supabase/**'], 'prose after a key with a value ends it');
+  assert.deepEqual(sec('Orchestrator-only commands:\n\n- npm run db:aplicar\nPaid services: none').orchestratorOnlyCommands, ['npm run db:aplicar']);
+});
+
+test('doctor (1.8.0): warns when Orchestrator-only commands are declared and the vendored guard predates them', () => {
+  const root = makeRepo();
+  const agents = `${CLAUDE_MD}\n## Autonomy\nOrchestrator-only commands: npm run db:aplicar\n`;
+  writeFileSync(path.join(root, 'AGENTS.md'), agents);
+  mkdirSync(path.join(root, 'tools', 'rockbuilt', 'lib'), { recursive: true });
+  writeFileSync(path.join(root, 'tools', 'rockbuilt', 'VERSION'), '1.7.0\n');
+  writeFileSync(path.join(root, 'tools', 'rockbuilt', 'lib', 'contract.mjs'), 'export function parseAutonomy() {}\n');
+  writeFileSync(path.join(root, 'tools', 'rockbuilt', 'guard.mjs'), '// old guard\n');
+  const gh = () => ({ installed: true, authenticated: true, detail: 'ok' });
+  const only = (r) => r.checks.find((c) => c.name === 'orchestrator-only commands');
+  assert.equal(only(runDoctor(root, { ghStatusFn: gh })).status, 'WARN');
+  assert.match(only(runDoctor(root, { ghStatusFn: gh })).detail, /predates 1\.8\.0/);
+  writeFileSync(path.join(root, 'tools', 'rockbuilt', 'lib', 'contract.mjs'), readFileSync(fileURLToPath(new URL('../scripts/lib/contract.mjs', import.meta.url)), 'utf8'));
+  writeFileSync(path.join(root, 'tools', 'rockbuilt', 'guard.mjs'), readFileSync(fileURLToPath(new URL('../hooks/guard.mjs', import.meta.url)), 'utf8'));
+  assert.equal(only(runDoctor(root, { ghStatusFn: gh })).status, 'PASS');
+  writeFileSync(path.join(root, 'AGENTS.md'), CLAUDE_MD);
+  assert.equal(only(runDoctor(root, { ghStatusFn: gh })), undefined, 'nothing declared, no line');
+});
 
 test('parseTasks: fields, decision log ignored, header', () => {
   const p = parseTasks(TASKS);

@@ -83,7 +83,8 @@ export function sectionCommands(text, name) {
   return commands;
 }
 
-const AUTONOMY_KEYS = { 'sensitive paths': 'sensitivePaths', 'tier a paths': 'tierAPaths', 'paid services': 'paidServices' };
+// Orchestrator-only commands (DESIGN 37): command prefixes no subagent may run (the guard reads them).
+const AUTONOMY_KEYS = { 'sensitive paths': 'sensitivePaths', 'tier a paths': 'tierAPaths', 'paid services': 'paidServices', 'orchestrator-only commands': 'orchestratorOnlyCommands' };
 
 function splitValues(value) {
   return value
@@ -94,21 +95,33 @@ function splitValues(value) {
 
 // "## Autonomy" keys: values on the same line and/or following bullet lines until the next key.
 export function parseAutonomy(text) {
-  const out = { sensitivePaths: [], tierAPaths: [], paidServices: [] };
+  const out = { sensitivePaths: [], tierAPaths: [], paidServices: [], orchestratorOnlyCommands: [] };
   const body = sectionBody(text, 'Autonomy');
   if (!body) return out;
   let current = null;
+  let leadIn = false; // the key line had no value and no bullet came yet
   for (const raw of body) {
     const line = raw.replace(/\s+#.*$/, '');
-    const m = line.match(/^\s*(?:[-*]\s+)?([A-Za-z][A-Za-z ]*?)\s*:\s*(.*)$/);
+    // Blank lines and comments never end a key.
+    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const m = line.match(/^\s*(?:[-*]\s+)?([A-Za-z][A-Za-z -]*?)\s*:\s*(.*)$/);
     const key = m ? AUTONOMY_KEYS[m[1].toLowerCase()] : null;
     if (key) {
       current = key;
+      leadIn = !m[2].trim();
       out[key].push(...splitValues(m[2]));
       continue;
     }
-    if (!line.trim()) continue;
-    if (current && /^\s*([-*]\s+|\s{2,})/.test(line)) out[current].push(...splitValues(line));
+    // A bold bullet (the level text under the keys) or prose ends the key: before 1.8.0 the level
+    // bullets leaked into Paid services, and would have become orchestrator-only commands. A prose
+    // line right after an empty key, before its bullets, is a lead-in: the bullets still count
+    // (the safer reading, more paths stay sensitive).
+    if (/^\s*[-*]\s+\*\*/.test(line)) { current = null; continue; }
+    if (/^\s*([-*]\s+|\s{2,})/.test(line)) {
+      if (current) { out[current].push(...splitValues(line)); leadIn = false; }
+      continue;
+    }
+    if (!(current && leadIn)) current = null;
   }
   return out;
 }

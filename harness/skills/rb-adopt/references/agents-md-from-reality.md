@@ -34,7 +34,7 @@ Launch: not set                      # YYYY-MM-DD when real users arrive, or liv
 | Run | The dev-server script that listens on `$PORT` (`npm run dev`, `next dev -p $PORT`). Omit if there is no app to open in a browser |
 | Evals | Existing eval script. Omit if none and project type is not ai |
 | Setup | Lockfile-matching install (`npm ci`, `pnpm install --frozen-lockfile`, ...) plus required codegen |
-| Autonomy | `Sensitive paths`: legacy or risky areas the map found (billing, auth helpers outside the floor globs, data import scripts). `Tier A paths`: only on the user's request. `Paid services`: only what the user explicitly approved, each with a monthly cap; otherwise `none` |
+| Autonomy | `Sensitive paths`: legacy or risky areas the map found (billing, auth helpers outside the floor globs, data import scripts). `Tier A paths`: only on the user's request. `Paid services`: only what the user explicitly approved, each with a monthly cap; otherwise `none`. `Orchestrator-only commands`: the scripts the map found that change production (apply migrations, deploy), comma separated; otherwise `none` |
 | Out of scope | Ask the user; point to docs/v2.md |
 
 If a Verification command does not exist yet (no lint, no typecheck), do not invent one. List

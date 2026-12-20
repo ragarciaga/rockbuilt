@@ -73,10 +73,13 @@ permission prompts, so a missing rule stalls them. With cursor, mirror the rule 
 Sensitive paths: <globs that always force owner approval beyond the built-in floor, or none>
 Tier A paths: <extra globs that may be tier A, or none>
 Paid services: <none | service (monthly cap USD n), ...>
+Orchestrator-only commands: <command prefixes no subagent may run, or none>
 ```
 
 Header `Autonomy: auto` unless the user chose `supervised`. Fill `Paid services` only with what
 the user explicitly approved in Round E, each with its cap. Never add a service on your own.
+`Orchestrator-only commands`: the commands that change production (apply migrations, deploy) once
+they exist, comma separated; the guard refuses them to every subagent (DESIGN 37).
 
 ## 4. ADR numbering
 

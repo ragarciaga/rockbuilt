@@ -155,6 +155,20 @@ Dos líneas del encabezado de `AGENTS.md` cambian esta tabla:
   sola vez, en su PR a `main`. Las de nivel 3 nunca pasan por esa rama, y el gate rechaza la rama
   si tiene commits que él no fusionó.
 
+En la sección `## Autonomy` de `AGENTS.md`, junto a `Sensitive paths:`, `Tier A paths:` y
+`Paid services:`, va una línea opcional desde 1.8.0:
+
+```
+Orchestrator-only commands: npm run db:aplicar, node scripts/db-aplicar.mjs
+```
+
+Son prefijos de comandos, separados por comas, que solo puede correr la sesión principal (por
+ejemplo el que aplica migraciones a producción). El guard se los niega a cualquier subagente
+(implementador, verifier, auditor, el que sea), aunque venga encadenado, dentro de `bash -c`, con
+`FOO=1` adelante o con más argumentos (`-- --dry-run`). Una línea que solo lee y nombra el comando
+(`grep -n db:aplicar package.json`) sigue permitida. `none`, o no poner la línea, significa
+ninguno. Ningún subagente puede borrar la línea: `AGENTS.md` solo lo edita la sesión principal.
+
 ## Antes de salir con usuarios reales (`/rb-attack`)
 
 El kickoff te pregunta cuándo llegan los usuarios reales (`Launch:` en `AGENTS.md`). Antes de esa

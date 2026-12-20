@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.8.0 (2026-12-19)
+
+Commands only the main session may run (DESIGN 37).
+
+- **`Orchestrator-only commands:` in AGENTS.md.** A new optional line in `## Autonomy`, next to
+  `Sensitive paths:`, lists command prefixes separated by commas (for example
+  `npm run db:aplicar, node scripts/db-aplicar.mjs`); `none` or no line means none. The guard
+  refuses them to every subagent (implementer, verifier, auditor, any role): chained, inside
+  `bash -c`, a subshell or `eval`, behind `FOO=1`, `env` or `xargs`, with extra spaces or more
+  arguments (`-- --dry-run`), with the script path written another way (`./`, `//`, a glob,
+  `cd scripts && node db-aplicar.mjs`), or with the script name in a variable (`npm run db:$X`).
+  A line that names the command runs only commands on an allowlist that never run it: reads
+  (`grep -n db:aplicar package.json`, `sed -n 1,80p scripts/db-aplicar.mjs`) and checkers
+  (`npx eslint scripts/db-aplicar.mjs`, `tsc`, `vitest`) stay allowed, and any wrapper or runner
+  (`setsid`, `npx cross-env`, `yarn node`) is refused, as are a variable set in front of a
+  command (`LESSOPEN=`), pagers, gawk `-W` and checker options that load a module (`--config`,
+  `--plugin`, `--require`). A declared script should run its main only as the entry point. Braces expand (`npm run db:aplica{r,}`).
+  Run-time names that cannot be the script stay allowed (`node "$ROOT/scripts/check-pwa.mjs"`,
+  `node --test $(git ls-files 'scripts/*.test.mjs')`); `npm run "$SCRIPT"` is refused. A declared Verification
+  command does not lift the rule. The main session is never affected. It names commands, not the
+  credential: a write role that rewires the command (a new package script) is not caught
+  (DESIGN 37.5).
+- `rb doctor` warns when the line is declared and the vendored guard predates it.
+- The Autonomy parser ends a key at prose or at the bold level bullets, and skips blank lines and
+  comments: the level bullets under the keys no longer read as `Paid services` values.
+
+Updating: nothing changes until you add the line. Projects with a production command a subagent
+could run (a migration, a deploy script) should add it.
+
 ## 1.7.0 (2026-12-15)
 
 You choose where the checks run (DESIGN 36).

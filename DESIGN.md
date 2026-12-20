@@ -1636,3 +1636,91 @@ kickoff and adopt only told the default (section 35.6).
    minutes. A local run costs session time (Setup plus Verification, at most
    `RB_LOCAL_CI_TIMEOUT_MIN`, 45 by default, per command) and works with the owner's computer off
    when the run is a cloud session or a routine.
+
+## 37. Orchestrator-only commands (1.8.0)
+
+Evidence: cg-servicio-tecnico #68, a follow-up of a security reading. In cloud sessions the
+network proxy injects the Supabase Management API token into every process, so any subagent
+(implementer, verifier, auditor) could run the project's production migration command
+`npm run db:aplicar` and apply migrations to production. AGENTS.md said the command runs only
+after the merge and with the owner's "aprobado", but only the orchestrator's discipline enforced
+it. The guard already refused the privileged rb subcommands to subagents (section 13), and had no
+way to learn the project's own.
+
+1. **The line.** `## Autonomy` takes an optional `Orchestrator-only commands: <prefix>, <prefix>`
+   next to `Sensitive paths:`, parsed by `parseAutonomy` (`orchestratorOnlyCommands`). `none` or
+   no line means none. The guard reads it from AGENTS.md (fallback CLAUDE.md) at the nearest
+   ancestor of the session's directory, through the vendored `lib/contract.mjs`; without that
+   file it has no list (a tripwire, section 13).
+2. **The rule.** Any subagent role, read-only or write, any name (`agent_type`, `subagent_type`
+   or `ROCKBUILT_ROLE`). The main session is never affected.
+   - Token check: every simple command, after the usual splitting (`;`, `&&`, `||`, `|`,
+     subshells, `$( )`, here-documents read by a shell) and unwrapping (`bash -c`, `sh -c`,
+     `eval`, `FOO=1`, `env`, `xargs`, `timeout`, ...), is refused when its words start with the
+     prefix's words: so extra spaces and extra arguments (`-- --dry-run`) do not help. The first
+     word matches by command name (`/usr/bin/npm`). A path word matches on its last components
+     after `//` and `/./` collapse (`./x`, `/abs/.../x`), by file name alone when the command is
+     an interpreter (`cd scripts && node db-aplicar.mjs`), and as a glob when it has `*`, `?` or
+     `[` that could expand to the declared word (`node scr*/db-aplicar.mjs`).
+   - The first word matches by name; other words expand braces first, as the shell does
+     (`npm run db:aplica{r,}`, `node scripts/db-aplic{a,}r.mjs`).
+   - Text fallback, for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a
+     here-string or a pipe into a shell, `node -e` importing the script, a wrapper such as
+     `setsid`, `strace`, `flock`, `npx cross-env`, `npx nodemon` or `yarn node`). The line
+     mentions a prefix when it holds its text, its last word when that word is a name (it has
+     `:`, `/`, `.` or `-`, so `supabase db push` does not catch `git push`; braces expand), or,
+     for a script prefix, the script's file name in any word (normalized, brace and glob aware).
+     Word boundaries keep `npm run db:aplicar-local` apart. Such a line is allowed only if every
+     command on it is on an allowlist of commands that never run the script, with no wrapper, no
+     variable assignment in front of it (`LESSOPEN=`, `NODE_OPTIONS=`; `env`, `export` and
+     `declare` are not on the list either) and no output redirected to a file (a script written
+     now would run on the next line, where the name is gone). No pagers: `less` and `more` run
+     `LESSOPEN` and `!` commands. The list:
+     `cat`, `head`, `tail`, `wc`, `diff`, `stat`, `file`, `ls`, `cd`, `echo`,
+     `nl`, `grep`/`egrep`/`fgrep`; `rg` without `--pre`; `find` without `-exec`, `-execdir`,
+     `-ok`, `-delete` or `-fprint`; `git status/log/show/diff/blame/grep` without global options,
+     `--ext-diff` or `--output`; `eslint`, `prettier` (also `--write`), `tsc`, `vitest` and
+     `jest`, directly or through `npx`/`bunx`/`pnpx` or `npm exec`/`pnpm exec` (they import the
+     project's files and tests, not the script as a program), without an option that loads a
+     module of the caller's choice (`-c`, `--config`, `-f`, `--format`, `--plugin`, `--rulesdir`,
+     `--resolve-plugins-relative-to`, `--globalSetup`, `--setupFiles*`, `--reporter(s)`,
+     `--environment`, `--testEnvironment`, `--transform`, `--node-options`, `-r`, `--require`,
+     `--import`, `--loader`); `sed` when every `-e` or
+     `--expression` value and the first bare script are only `<range>p` (no `-i`, `-f`, `e` or
+     `w`); `awk` with an inline program and no option but `-v` and `-F` (values skipped; no `-W`,
+     which takes gawk's `source=` and `exec`), and no `system(`, `|`, `>` or `@` (gawk's indirect
+     calls) in the program. Anything else is refused because it is not on the
+     list, so a new wrapper or runner needs no rule of its own.
+   - Names built at run time: while a prefix starting with npm, pnpm, yarn or bun is declared, a
+     package command or `run` script word holding `$` or a backtick is refused (`npm run db:$X`,
+     `yarn "$S"`, and also `npm run "$SCRIPT"`: the guard cannot know the value). Option values
+     are not script names (`npm --prefix "$DIR" test`). While a prefix starting with an
+     interpreter is declared, the interpreter's file word is refused when it is dynamic, unless it
+     cannot be the script: its last component is literal and is not the file name
+     (`node "$ROOT/scripts/check-pwa.mjs"`), it is a listing narrowed by patterns that cannot
+     match the file name (`$(git ls-files 'scripts/*.test.mjs')`, `ls`, `find -name`), or a
+     `for` variable over such patterns (`for f in scripts/*.test.mjs; do node --test "$f"`).
+     Inline code (`-e`, `-p`, `-c`) is not scanned for `$`: `import(` and `require(` of the
+     script are the text check's. Base64, `python -c` with subprocess and similar encodings are
+     not chased.
+3. **No bypass through the contract.** A declared Verification or E2E command that a read-only
+   role may run as written (section 13) does not lift the rule: all the checks run after that
+   exception is granted.
+4. **The line cannot be edited away by a subagent.** AGENTS.md and CLAUDE.md are protected files
+   (`PROTECTED_FILES`): no subagent may Edit or Write them or touch them from the shell. The
+   Autonomy parser skips blank lines and comments, keeps the bullets after a lead-in line right
+   below an empty key, and ends a key at other prose or at a bold bullet (the level text), so the
+   level text is never read as values. `rb doctor` warns when the line is declared and the
+   vendored guard or `lib/contract.mjs` predates it: version skew fails open.
+5. **Limit: it names commands, not the credential.** The proxy injects the Management API token
+   into every process of the session, so the token is the real exposure. A write role can rewire
+   the command and run it under another name: add a `package.json` script that calls the same
+   file, or write a new file that imports the script's exports, then run that. A subagent can
+   also rebuild the API call by hand (`curl` to the Management API). The guard catches none of
+   these; the reviews and `rb risk` see the diff only after the fact, once the command already
+   ran. A declared script should run its main only when it is the entry point (as
+   `import.meta.url === pathToFileURL(process.argv[1]).href` does), so that a checker or a test
+   that imports it cannot apply anything. The real fix is a credential the subagent's process
+   cannot reach; until the platform
+   offers one, the line closes the paths that exist in the project's own scripts and the obvious
+   ways to call them.

@@ -95,6 +95,7 @@ npm ci
 Sensitive paths: <globs that always get the full review (level 3), e.g. src/pricing/**, or "none">
 Tier A paths: <globs that count as level 1 (merge on CI), e.g. content/**, or "none">
 Paid services: <none, or "service (monthly cap USD)" for each one the owner already approved>
+Orchestrator-only commands: <command prefixes no subagent may run (for example the production migration command) or "none">
 
 How the harness decides (computed by `rb risk` from the real diff; the highest level wins):
 

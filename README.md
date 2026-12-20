@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img alt="version" src="https://img.shields.io/badge/version-1.7.0-d97706"></a>
+  <a href="CHANGELOG.md"><img alt="version" src="https://img.shields.io/badge/version-1.8.0-d97706"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-57534e"></a>
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-supported-0f172a">
   <img alt="Cursor" src="https://img.shields.io/badge/Cursor-supported-0f172a">
@@ -283,6 +283,11 @@ and checks every decision in it against the requirements, so a wrong call shows 
 instead of after the code is written.
 `Autonomy: supervised` in `AGENTS.md` makes every PR wait for you.
 
+`Orchestrator-only commands:` in the `## Autonomy` section of `AGENTS.md` lists command prefixes
+only the main session may run, separated by commas (for example the command that applies
+migrations to production: `npm run db:aplicar`). The guard refuses them to every subagent, however
+the command is wrapped; `none` or no line means none.
+
 **Stop everything:** add the `rb:stop` label to any open issue. **Hold one PR:** add `rb:hold`.
 **Undo a merge:** every merge comment carries `node tools/rockbuilt/rb.mjs revert <pr>`, which
 opens a revert PR for you to merge.
@@ -304,8 +309,9 @@ From strongest to weakest:
 3. **Guard hook.** One Node script that every tool call goes through. It blocks pushes to `main`
    (also through wildcard refspecs or push config), pushes of commits with secret-shaped literals,
    kill by process name, `.env` reads through any tool, deploy and cloud CLIs (also through `npx`, package scripts and
-   git aliases), git and GitHub access for the agents that write code, and edits to the harness
-   itself. Read-only agents get an allowlist.
+   git aliases), git and GitHub access for the agents that write code, the project's
+   `Orchestrator-only commands` for every subagent, and edits to the harness itself. Read-only
+   agents get an allowlist.
 4. **Agent instructions.**
 
 The guard catches mistakes, and a determined agent could still find a way around it, so the
@@ -399,7 +405,7 @@ a week of hours kept by hand. Details in [docs/GUIA.md](docs/GUIA.md).
 
 ## Status
 
-Version 1.7.0. 1.7 asks at kickoff where the checks run, and adds `CI: local`: the merge gate runs them itself, with no Actions minutes. 1.6 makes CI cheaper without checking less: E2E runs once per feature, docs-only PRs get a short check, nothing re-runs on `main` after a merge, and CI can move to your own runner. 1.5 adds `/rb-attack`: before real users arrive, it attacks the live system once,
+Version 1.8.0. 1.8 adds `Orchestrator-only commands:` to AGENTS.md: commands, such as the production migration, that the guard refuses to every subagent. 1.7 asks at kickoff where the checks run, and adds `CI: local`: the merge gate runs them itself, with no Actions minutes. 1.6 makes CI cheaper without checking less: E2E runs once per feature, docs-only PRs get a short check, nothing re-runs on `main` after a merge, and CI can move to your own runner. 1.5 adds `/rb-attack`: before real users arrive, it attacks the live system once,
 inside a scope I approve, and every critical finding blocks the launch until fixed. 1.4 adds modes for complex work: time-boxed explorations that never merge,
 calibration loops gated by the eval, one audit per feature, and a review profile per project.
 1.3 checks safety steps before the reviewers, keeps reviewers from seeing each
