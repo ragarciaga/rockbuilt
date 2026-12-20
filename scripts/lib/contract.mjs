@@ -99,20 +99,29 @@ export function parseAutonomy(text) {
   const body = sectionBody(text, 'Autonomy');
   if (!body) return out;
   let current = null;
+  let leadIn = false; // the key line had no value and no bullet came yet
   for (const raw of body) {
     const line = raw.replace(/\s+#.*$/, '');
+    // Blank lines and comments never end a key.
+    if (!line.trim() || line.trim().startsWith('#')) continue;
     const m = line.match(/^\s*(?:[-*]\s+)?([A-Za-z][A-Za-z -]*?)\s*:\s*(.*)$/);
     const key = m ? AUTONOMY_KEYS[m[1].toLowerCase()] : null;
     if (key) {
       current = key;
+      leadIn = !m[2].trim();
       out[key].push(...splitValues(m[2]));
       continue;
     }
-    // A blank line or any other prose ends the key: the level bullets below the keys are not values
-    // (they leaked into Paid services before 1.8.0, and would have become orchestrator-only commands).
-    if (!line.trim()) { current = null; continue; }
-    if (current && /^\s*([-*]\s+|\s{2,})/.test(line)) out[current].push(...splitValues(line));
-    else current = null;
+    // A bold bullet (the level text under the keys) or prose ends the key: before 1.8.0 the level
+    // bullets leaked into Paid services, and would have become orchestrator-only commands. A prose
+    // line right after an empty key, before its bullets, is a lead-in: the bullets still count
+    // (the safer reading, more paths stay sensitive).
+    if (/^\s*[-*]\s+\*\*/.test(line)) { current = null; continue; }
+    if (/^\s*([-*]\s+|\s{2,})/.test(line)) {
+      if (current) { out[current].push(...splitValues(line)); leadIn = false; }
+      continue;
+    }
+    if (!(current && leadIn)) current = null;
   }
   return out;
 }

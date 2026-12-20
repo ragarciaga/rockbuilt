@@ -596,55 +596,145 @@ const GIT_WORD_RE = /(^|[^\w.-])(git|gh)(\.exe)?(?![\w./\\-])/i;
 
 // ---------- orchestrator-only commands (DESIGN 37) ----------
 
-// AGENTS.md `Orchestrator-only commands:` prefixes, as words.
+// AGENTS.md `Orchestrator-only commands:` prefixes, as words. `path` marks a prefix that names a
+// script file (a word after the first has a / or a script extension).
+const isPathWord = (w) => /\//.test(w) || /\.(c|m)?[jt]sx?$|\.(py|sh|rb|pl)$/i.test(w);
 function prefixWords(prefixes) {
-  return (prefixes || []).map((p) => ({ text: String(p).trim().replace(/\s+/g, ' '), words: splitCommands(String(p))[0] || [] })).filter((p) => p.words.length);
+  return (prefixes || []).map((p) => {
+    const words = splitCommands(String(p))[0] || [];
+    return { text: String(p).trim().replace(/\s+/g, ' '), words, path: words.slice(1).some(isPathWord) };
+  }).filter((p) => p.words.length);
 }
-const normTok = (x) => String(x).replace(/\\/g, '/').replace(/^(\.\/)+/, '');
-function tokenMatches(word, want, first) {
-  if (first) return commandName(word) === commandName(want);
-  const a = normTok(word);
-  const b = normTok(want);
-  return a === b || (b.includes('/') && a.endsWith(`/${b}`));
+// Interpreters that run a file named as an argument, and the package runners that start one.
+const RUN_INTERPRETERS = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'python', 'python3', 'perl', 'ruby', 'source', '.']);
+const PKG_RUNNERS = new Set(['npx', 'bunx', 'pnpx']);
+const PKG_TOOLS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+// Backslashes to /, no "./" in front, no "//" or "/./" inside.
+function normTok(x) {
+  let t = String(x).replace(/\\/g, '/');
+  for (let k = 0; k < 10 && /\/\.\/|\/\//.test(t); k++) t = t.replace(/\/\.\//g, '/').replace(/\/{2,}/g, '/');
+  return t.replace(/^(\.\/)+/, '');
+}
+// A word with glob characters matches when the shell could expand it to the wanted word.
+function globRe(g) {
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else if (c === '[') {
+      const end = g.indexOf(']', i + 2);
+      if (end === -1) { re += '\\['; continue; }
+      re += `[${g.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`;
+      i = end;
+    } else re += c.replace(/[.+^${}()|\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+function compMatch(a, b) {
+  if (a === b) return true;
+  if (!/[*?[]/.test(a)) return false;
+  try { return globRe(a).test(b); } catch { return true; }
+}
+// Path words match on their last components (`/abs/scripts/x.mjs`, `scripts/./x.mjs`), and on the
+// file name alone when the command is an interpreter (`cd scripts && node x.mjs`).
+function pathMatches(word, want, byName) {
+  const A = normTok(word).split('/').filter(Boolean);
+  const B = normTok(want).split('/').filter(Boolean);
+  if (!A.length || !B.length) return false;
+  if (byName && compMatch(A[A.length - 1], B[B.length - 1])) return true;
+  if (A.length < B.length) return false;
+  return A.slice(A.length - B.length).every((x, i) => x === '**' || compMatch(x, B[i]));
+}
+function tokenMatches(word, want, i, interp) {
+  if (i === 0) return commandName(word) === commandName(want);
+  if (isPathWord(want)) return pathMatches(word, want, interp);
+  return compMatch(normTok(word), normTok(want));
 }
 // The prefix this simple command (already unwrapped) starts with, token by token, or null.
 function orchestratorOnlyPrefix(words, prefixes) {
+  const interp = words.length > 0 && RUN_INTERPRETERS.has(commandName(words[0]));
   for (const p of prefixes) {
-    if (words.length >= p.words.length && p.words.every((t, i) => tokenMatches(words[i], t, i === 0))) return p.text;
+    if (words.length >= p.words.length && p.words.every((t, i) => tokenMatches(words[i], t, i, interp))) return p.text;
   }
   return null;
 }
 // Text fallback for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a here-string
-// or a pipe into a shell, `node -e` requiring the script, a variable holding the name): the line
+// or a pipe into a shell, `node -e` importing the script, a variable holding the name): the line
 // mentions the prefix, or its last word when that word is a name rather than a verb (it has :, /,
-// . or -), and some command on it is not a plain read. A line that only reads stays allowed.
-const MENTION_READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'ls', 'wc', 'diff', 'find', 'stat', 'file', 'cd', 'echo', 'nl']);
+// . or -). A line that only reads stays allowed. For a prefix that names a script file the line is
+// refused only when something on it can run a file (an interpreter, a runner starting one, inline
+// code, import( or require( ): eslint, prettier or tsc on the script are not running it.
+const MENTION_READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'ls', 'wc', 'diff', 'find', 'stat', 'file', 'cd', 'echo', 'nl', 'less', 'more']);
+const SED_PRINT = /^(\d+|\$|\/[^/]*\/)(,(\d+|\$|\/[^/]*\/|\+\d+))?p$/;
+function readsOnly(w) {
+  const name = commandName(w[0]);
+  const args = w.slice(1);
+  if (MENTION_READERS.has(name)) return !(name === 'find' && args.some((x) => FIND_BAD.has(x.toLowerCase())));
+  if (name === 'git') {
+    const g = parseGit(w);
+    return ['grep', 'log', 'show', 'diff', 'blame', 'status'].includes(g.sub) && !g.globals.length;
+  }
+  if (name === 'sed') {
+    // Only `sed -n '<range>p' file`: no -i, no e or w command, no script file.
+    if (!args.some((a) => a === '-n' || a === '--quiet' || a === '--silent')) return false;
+    if (args.some((a) => /^(-i|--in-place|-f|--file|-[a-z]*[if])/.test(a) && a !== '-n')) return false;
+    const script = args.filter((a) => !a.startsWith('-'))[0] || '';
+    return script.split(';').every((x) => SED_PRINT.test(x.trim()));
+  }
+  if (name === 'awk' || name === 'gawk') {
+    if (args.some((a) => a === '-f' || a.startsWith('--file'))) return false;
+    const prog = args.filter((a) => !a.startsWith('-'))[0] || '';
+    return !/system\s*\(|[|>]/.test(prog);
+  }
+  return false;
+}
+function lineSegments(src) {
+  return splitCommands(src).map((raw) => unwrap(parseSegment(raw).words));
+}
 function onlyReads(src) {
-  for (const raw of splitCommands(src)) {
-    const seg = parseSegment(raw);
-    if (!seg.words.length) continue;
-    const u = unwrap(seg.words);
-    if (u.inner !== undefined || u.wrappers.length) return false;
+  return lineSegments(src).every((u) => u.inner === undefined && !u.wrappers.length && (!u.words.length || readsOnly(u.words)));
+}
+const INLINE_CODE = /^(-e|--eval|-pe|-ne)$/;
+function runsAFile(src) {
+  if (/\b(import|require)\s*\(/.test(src)) return true;
+  for (const u of lineSegments(src)) {
+    if (u.inner !== undefined) return true;
     if (!u.words.length) continue;
     const name = commandName(u.words[0]);
-    if (name === 'find' && u.words.some((x) => FIND_BAD.has(x.toLowerCase()))) return false;
-    if (name === 'git') {
-      const g = parseGit(u.words);
-      if (!['grep', 'log', 'show', 'diff', 'blame'].includes(g.sub) || g.globals.length) return false;
-      continue;
-    }
-    if (!MENTION_READERS.has(name)) return false;
+    const rest = u.words.slice(1).filter((x) => x !== '--' && !x.startsWith('-'));
+    if (RUN_INTERPRETERS.has(name)) return true;
+    // sed (e command), awk (system) and find (-exec) can start a program themselves.
+    if (['sed', 'awk', 'gawk', 'find'].includes(name) && !readsOnly(u.words)) return true;
+    if (PKG_RUNNERS.has(name) && rest[0] && RUN_INTERPRETERS.has(commandName(rest[0]))) return true;
+    if (PKG_TOOLS.has(name) && ['exec', 'dlx', 'x'].includes(rest[0]) && rest[1] && RUN_INTERPRETERS.has(commandName(rest[1]))) return true;
+    if (!readsOnly(u.words) && u.words.slice(1).some((x) => INLINE_CODE.test(x))) return true;
   }
-  return true;
+  return false;
 }
 const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordIn = (flat, w) => new RegExp(`(^|[^\\w:.-])${escapeRe(w)}(?![\\w:.-])`).test(flat);
 function mentionedPrefix(src, prefixes) {
-  const flat = src.replace(/['"\\]/g, '').replace(/\s+/g, ' ');
+  const flat = normTok(src.replace(/['"\\]/g, '').replace(/\s+/g, ' '));
   for (const p of prefixes) {
-    if (wordIn(flat, p.text)) return p.text;
     const last = normTok(p.words[p.words.length - 1]);
-    if (p.words.length > 1 && /[:/.-]/.test(last) && wordIn(flat, last)) return p.text;
+    const named = wordIn(flat, p.text) || (p.words.length > 1 && /[:/.-]/.test(last) && wordIn(flat, last))
+      || (p.path && wordIn(flat, last.split('/').pop()));
+    if (!named) continue;
+    if (p.path ? runsAFile(src) : !onlyReads(src)) return p.text;
+  }
+  return null;
+}
+// A script or file name built at run time (`npm run db:$X`, `node $F`) cannot be compared: while a
+// prefix of that kind is declared, the guard refuses it.
+const OPT = String.raw`(?:\s+-{1,2}[\w-]+(?:=\S*)?)*`;
+const DYN_SCRIPT = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:npm|pnpm|yarn|bun)${OPT}(?:\s+(?:run|run-script))?${OPT}\s+["']?[^\s;&|]*[$\x60]`);
+const DYN_FILE = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:node|nodejs|bun|deno|tsx|ts-node|python3?|perl|ruby)${OPT}\s+["']?[^\s;&|]*[$\x60]`);
+function dynamicPrefix(src, prefixes) {
+  for (const p of prefixes) {
+    const first = commandName(p.words[0]);
+    if (PKG_TOOLS.has(first) && DYN_SCRIPT.test(src)) return p.text;
+    if (RUN_INTERPRETERS.has(first) && DYN_FILE.test(src)) return p.text;
   }
   return null;
 }
@@ -1111,7 +1201,9 @@ function checkCommandString(src, role, ctx, depth = 0) {
   // declared Verification command run as written: the contract never lifts this rule.
   if (depth === 0 && role) {
     const named = mentionedPrefix(src, ctx.orchestratorOnly());
-    if (named && !onlyReads(src)) return `${orchestratorOnlyReason(named)} (a line that mentions it may only read it: cat, grep, git log)`;
+    if (named) return `${orchestratorOnlyReason(named)} (a line that mentions it may only read it: cat, grep, sed -n, git log)`;
+    const dyn = dynamicPrefix(src, ctx.orchestratorOnly());
+    if (dyn) return `${orchestratorOnlyReason(dyn)} (a script or file name built from a variable or a substitution is refused while it is declared)`;
   }
   for (const sub of embeddedSubstitutions(src)) {
     const reason = checkCommandString(sub, role, cur, depth + 1);

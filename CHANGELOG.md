@@ -9,13 +9,16 @@ Commands only the main session may run (DESIGN 37).
   `npm run db:aplicar, node scripts/db-aplicar.mjs`); `none` or no line means none. The guard
   refuses them to every subagent (implementer, verifier, auditor, any role): chained, inside
   `bash -c`, a subshell or `eval`, behind `FOO=1`, `env` or `xargs`, with extra spaces or more
-  arguments (`-- --dry-run`). A line that only mentions the command and does nothing but read
-  (`grep -n db:aplicar package.json`, `cat scripts/db-aplicar.mjs`) stays allowed; any other line
-  that names it is refused, so a pipe into a shell or a variable holding the name does not get
-  through. A declared Verification command does not lift the rule. The main session is never
-  affected.
-- The Autonomy parser stops a key at the next blank line or prose line: the level bullets under
-  the keys no longer read as `Paid services` values.
+  arguments (`-- --dry-run`), with the script path written another way (`./`, `//`, a glob,
+  `cd scripts && node db-aplicar.mjs`), or with the script name in a variable (`npm run db:$X`).
+  Reads stay allowed (`grep -n db:aplicar package.json`, `sed -n 1,80p scripts/db-aplicar.mjs`),
+  and so do linters on the script (`npx eslint scripts/db-aplicar.mjs`). A declared Verification
+  command does not lift the rule. The main session is never affected. It names commands, not the
+  credential: a write role that rewires the command (a new package script) is not caught
+  (DESIGN 37.5).
+- `rb doctor` warns when the line is declared and the vendored guard predates it.
+- The Autonomy parser ends a key at prose or at the bold level bullets, and skips blank lines and
+  comments: the level bullets under the keys no longer read as `Paid services` values.
 
 Updating: nothing changes until you add the line. Projects with a production command a subagent
 could run (a migration, a deploy script) should add it.

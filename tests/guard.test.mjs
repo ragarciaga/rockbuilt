@@ -845,3 +845,53 @@ test('guard (1.8.0): realEnv reads Orchestrator-only commands from the nearest A
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Independent review of 1.8.0 (219a7f3): false positives, path shapes, names built at run time.
+test('guard (1.8.0 review): reads and linters of an orchestrator-only script stay allowed', () => {
+  const env = { ...fakeEnv(), orchestratorOnly: () => ['npm run db:aplicar', 'node scripts/db-aplicar.mjs'] };
+  const allowed = [
+    [IMPL, 'sed -n 1,80p scripts/db-aplicar.mjs'], [IMPL, "sed -n '/main/,/^}/p' scripts/db-aplicar.mjs"],
+    [IMPL, "awk 'NR<50' scripts/db-aplicar.mjs"], [IMPL, 'less scripts/db-aplicar.mjs'], [IMPL, 'more scripts/db-aplicar.mjs'],
+    [IMPL, 'npx eslint scripts/db-aplicar.mjs'], [IMPL, 'npx prettier --check scripts/db-aplicar.mjs'],
+    [IMPL, 'npx tsc --noEmit -p . && npx eslint scripts/db-aplicar.mjs'], [IMPL, 'npx vitest run tests/db-aplicar.test.mjs'],
+    [IMPL, 'grep -e db-aplicar.mjs package.json'], [VER, 'git status scripts/db-aplicar.mjs'], [VER, 'cat scripts//db-aplicar.mjs'],
+  ];
+  for (const [role, c] of allowed) {
+    const r = decide(bash(c, role), env, NO_ENV);
+    assert.equal(r.deny, false, `${role}: ${c}: ${r.reason}`);
+  }
+  const refused = [
+    "sed -i 's/a/b/' scripts/db-aplicar.mjs && node scripts/db-aplicar.mjs", "sed -n '1e node scripts/db-aplicar.mjs' x",
+    "awk 'BEGIN{system(\"node scripts/db-aplicar.mjs\")}'", 'npx tsx scripts/db-aplicar.mjs', 'bun scripts/db-aplicar.mjs',
+    'pnpm exec node scripts/db-aplicar.mjs', 'node -e "import(\'./scripts/db-aplicar.mjs\')"',
+    'cat scripts/db-aplicar.mjs | node', 'cat scripts/db-aplicar.mjs | sh',
+  ];
+  for (const c of refused) assert.equal(decide(bash(c, IMPL), env, NO_ENV).deny, true, c);
+});
+
+test('guard (1.8.0 review): path shapes of an orchestrator-only script are refused', () => {
+  const env = { ...fakeEnv(), orchestratorOnly: () => ['node scripts/db-aplicar.mjs'] };
+  for (const c of [
+    'cd scripts && node db-aplicar.mjs', 'node scripts//db-aplicar.mjs', 'node scripts/./db-aplicar.mjs', 'node scr*/db-aplicar.mjs',
+    'node scripts/db-apl?car.mjs', 'node scripts/db-aplicar.m[j]s', 'node scripts/db-*', 'node ./scripts/../scripts/db-aplicar.mjs',
+  ]) {
+    const r = decide(bash(c, IMPL), env, NO_ENV);
+    assert.equal(r.deny, true, c);
+    assert.match(r.reason, /^node scripts\/db-aplicar\.mjs is orchestrator-only/, c);
+  }
+  for (const c of ['node scripts/other.mjs', 'node scripts/db-aplicar-local.mjs', 'npx eslint scr*/db-aplicar.mjs']) assert.equal(decide(bash(c, IMPL), env, NO_ENV).deny, false, c);
+});
+
+test('guard (1.8.0 review): a script or file name built at run time is refused while one is declared', () => {
+  const npmOnly = { ...fakeEnv(), orchestratorOnly: () => ['npm run db:aplicar'] };
+  for (const c of ['npm run db:$X', 'npm run "db:${X}"', 'npm run db:$(echo aplicar)', 'npm run `echo db:aplicar`', 'npm run-script $S', 'npm --silent run $S', 'pnpm $S', 'yarn run $S', 'bun run "$S"']) {
+    const r = decide(bash(c, IMPL), npmOnly, NO_ENV);
+    assert.equal(r.deny, true, c);
+    assert.match(r.reason, /^npm run db:aplicar is orchestrator-only/);
+  }
+  for (const c of ['npm test -- $FILE', 'npm install', 'npm run build', 'node $F']) assert.equal(decide(bash(c, IMPL), npmOnly, NO_ENV).deny, false, c);
+  const nodeOnly = { ...fakeEnv(), orchestratorOnly: () => ['node scripts/db-aplicar.mjs'] };
+  for (const c of ['node $F', 'node "scripts/$NAME.mjs"', 'node --env-file=.x $(ls scripts/*.mjs)']) assert.equal(decide(bash(c, IMPL), nodeOnly, NO_ENV).deny, true, c);
+  assert.equal(decide(bash('node scripts/build.mjs', IMPL), nodeOnly, NO_ENV).deny, false);
+  assert.equal(decide(bash('node $F'), nodeOnly, NO_ENV).deny, false, 'main session');
+});

@@ -164,6 +164,16 @@ function checkVendored(root) {
   return [v === pv ? pass('vendored harness', `tools/rockbuilt ${v} matches the plugin`) : warn('vendored harness', `tools/rockbuilt ${v}, plugin ${pv}; run \`rb vendor\` to update`)];
 }
 
+// DESIGN 37: an older vendored guard or parser ignores `Orchestrator-only commands:` (fails open).
+function checkOrchestratorOnly(root) {
+  const declared = parseAutonomy(readContract(root).text || '').orchestratorOnlyCommands;
+  if (!declared.length) return [];
+  const lib = readText(path.join(root, 'tools', 'rockbuilt', 'lib', 'contract.mjs')) || '';
+  const guard = readText(path.join(root, 'tools', 'rockbuilt', 'guard.mjs')) || '';
+  if (lib.includes('orchestratorOnlyCommands') && guard.includes('orchestratorOnly')) return [pass('orchestrator-only commands', `${declared.join(', ')}: the guard refuses them to subagents`)];
+  return [warn('orchestrator-only commands', `AGENTS.md declares ${declared.join(', ')}, but the vendored guard (tools/rockbuilt/guard.mjs, lib/contract.mjs) predates 1.8.0 and ignores the line, so subagents can run them; run \`rb vendor\``)];
+}
+
 // DESIGN 36: the owner chooses where the checks run (`CI:` in the AGENTS.md header).
 function checkCiMode(root) {
   const text = readContract(root).text || '';
@@ -355,7 +365,7 @@ export function runDoctor(cwd, { ghStatusFn = ghStatus, gh = null } = {}) {
   checks.push(...checkGithub(root, ghStatusFn(cwd), gh));
   if (root) {
     const types = projectTypesFrom(readContract(root).text);
-    checks.push(...checkContract(root), ...checkVendored(root), ...checkCiMode(root), ...checkProgress(root), ...checkDeploy(root, headerField(readContract(root).text || '', 'Autonomy')), ...checkSettings(root, types), checkGitignore(root), ...checkPlaywright(root, types));
+    checks.push(...checkContract(root), ...checkVendored(root), ...checkOrchestratorOnly(root), ...checkCiMode(root), ...checkProgress(root), ...checkDeploy(root, headerField(readContract(root).text || '', 'Autonomy')), ...checkSettings(root, types), checkGitignore(root), ...checkPlaywright(root, types));
     const b = readBaseline(root);
     if (!b) checks.push(warn('baseline', 'no .rockbuilt/baseline.json; run `rb baseline`'));
     else checks.push(b.green ? pass('baseline', `green at ${String(b.sha).slice(0, 7)} (${b.date})`) : warn('baseline', `red at ${String(b.sha).slice(0, 7)}`));

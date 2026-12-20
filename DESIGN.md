@@ -1658,21 +1658,44 @@ way to learn the project's own.
      subshells, `$( )`, here-documents read by a shell) and unwrapping (`bash -c`, `sh -c`,
      `eval`, `FOO=1`, `env`, `xargs`, `timeout`, ...), is refused when its words start with the
      prefix's words: so extra spaces and extra arguments (`-- --dry-run`) do not help. The first
-     word matches by command name (`/usr/bin/npm`), a path word also as `./x` or `/abs/.../x`.
+     word matches by command name (`/usr/bin/npm`). A path word matches on its last components
+     after `//` and `/./` collapse (`./x`, `/abs/.../x`), by file name alone when the command is
+     an interpreter (`cd scripts && node db-aplicar.mjs`), and as a glob when it has `*`, `?` or
+     `[` that could expand to the declared word (`node scr*/db-aplicar.mjs`).
    - Text fallback, for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a
      here-string or a pipe into a shell, `node -e` importing the script, a variable holding the
-     name): when the line names the prefix, or its last word when that word is a name (it has
-     `:`, `/`, `.` or `-`, so `supabase db push` does not catch `git push`), the line is refused
-     unless every command on it only reads (`cat`, `grep`, `rg`, `head`, `ls`, `echo`, `find`
-     without `-exec`, `git grep/log/show/diff/blame`). `grep -n db:aplicar package.json` stays
-     allowed; `grep db:aplicar x && npm test` does not (run the read on its own line).
-     Word boundaries keep `npm run db:aplicar-local` apart from `npm run db:aplicar`.
+     name). The line names the prefix, or its last word when that word is a name (it has `:`,
+     `/`, `.` or `-`, so `supabase db push` does not catch `git push`), or for a script prefix
+     the file name. Word boundaries keep `npm run db:aplicar-local` apart.
+     - A command prefix (`npm run db:aplicar`): refused unless every command on the line only
+       reads (`cat`, `grep`, `rg`, `head`, `less`, `ls`, `echo`, `find` without `-exec`,
+       `sed -n '<range>p'`, `awk` without `system(`, `|` or `>`, `git grep/log/show/diff/blame/status`).
+       `grep -n db:aplicar package.json` stays allowed; `grep db:aplicar x && npm test` does not
+       (run the read on its own line).
+     - A script prefix (`node scripts/db-aplicar.mjs`): refused only when something on the line
+       can run a file: an interpreter (node, bun, deno, tsx, ts-node, a shell, python, perl,
+       ruby), a runner starting one (`npx tsx`, `pnpm exec node`), inline code (`-e`, `--eval`),
+       `import(` or `require(`, a `bash -c` or `eval`, or a `sed`, `awk` or `find` that is not a
+       plain read. `npx eslint`, `prettier`, `tsc` or `vitest` on the script are not running it.
+   - Names built at run time: while a prefix starting with npm, pnpm, yarn or bun is declared, a
+     `run` whose script word holds `$` or a backtick is refused (`npm run db:$X`); while one
+     starting with an interpreter is declared, so is an interpreter whose next word does
+     (`node $F`). Base64, `python -c` with subprocess and similar encodings are not chased.
 3. **No bypass through the contract.** A declared Verification or E2E command that a read-only
-   role may run as written (section 13) does not lift the rule: both checks run after that
+   role may run as written (section 13) does not lift the rule: all the checks run after that
    exception is granted.
 4. **The line cannot be edited away by a subagent.** AGENTS.md and CLAUDE.md are protected files
-   (`PROTECTED_FILES`): no subagent may Edit or Write them or touch them from the shell.
-5. **Limit.** It names commands, not credentials: a subagent that rebuilds the same API call by
-   hand (`curl` to the Management API) is not caught. The real fix for that is a token the
-   subagent's process cannot reach; until the platform offers one, the line closes the path that
-   exists in the project's own scripts.
+   (`PROTECTED_FILES`): no subagent may Edit or Write them or touch them from the shell. The
+   Autonomy parser skips blank lines and comments, keeps the bullets after a lead-in line right
+   below an empty key, and ends a key at other prose or at a bold bullet (the level text), so the
+   level text is never read as values. `rb doctor` warns when the line is declared and the
+   vendored guard or `lib/contract.mjs` predates it: version skew fails open.
+5. **Limit: it names commands, not the credential.** The proxy injects the Management API token
+   into every process of the session, so the token is the real exposure. A write role can rewire
+   the command and run it under another name: add a `package.json` script that calls the same
+   file, or write a new file that imports the script's exports, then run that. A subagent can
+   also rebuild the API call by hand (`curl` to the Management API). The guard catches none of
+   these; the reviews and `rb risk` see the diff only after the fact, once the command already
+   ran. The real fix is a credential the subagent's process cannot reach; until the platform
+   offers one, the line closes the paths that exist in the project's own scripts and the obvious
+   ways to call them.
