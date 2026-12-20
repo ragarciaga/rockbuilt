@@ -1662,25 +1662,40 @@ way to learn the project's own.
      after `//` and `/./` collapse (`./x`, `/abs/.../x`), by file name alone when the command is
      an interpreter (`cd scripts && node db-aplicar.mjs`), and as a glob when it has `*`, `?` or
      `[` that could expand to the declared word (`node scr*/db-aplicar.mjs`).
+   - The first word matches by name; other words expand braces first, as the shell does
+     (`npm run db:aplica{r,}`, `node scripts/db-aplic{a,}r.mjs`).
    - Text fallback, for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a
-     here-string or a pipe into a shell, `node -e` importing the script, a variable holding the
-     name). The line names the prefix, or its last word when that word is a name (it has `:`,
-     `/`, `.` or `-`, so `supabase db push` does not catch `git push`), or for a script prefix
-     the file name. Word boundaries keep `npm run db:aplicar-local` apart.
-     - A command prefix (`npm run db:aplicar`): refused unless every command on the line only
-       reads (`cat`, `grep`, `rg`, `head`, `less`, `ls`, `echo`, `find` without `-exec`,
-       `sed -n '<range>p'`, `awk` without `system(`, `|` or `>`, `git grep/log/show/diff/blame/status`).
-       `grep -n db:aplicar package.json` stays allowed; `grep db:aplicar x && npm test` does not
-       (run the read on its own line).
-     - A script prefix (`node scripts/db-aplicar.mjs`): refused only when something on the line
-       can run a file: an interpreter (node, bun, deno, tsx, ts-node, a shell, python, perl,
-       ruby), a runner starting one (`npx tsx`, `pnpm exec node`), inline code (`-e`, `--eval`),
-       `import(` or `require(`, a `bash -c` or `eval`, or a `sed`, `awk` or `find` that is not a
-       plain read. `npx eslint`, `prettier`, `tsc` or `vitest` on the script are not running it.
+     here-string or a pipe into a shell, `node -e` importing the script, a wrapper such as
+     `setsid`, `strace`, `flock`, `npx cross-env`, `npx nodemon` or `yarn node`). The line
+     mentions a prefix when it holds its text, its last word when that word is a name (it has
+     `:`, `/`, `.` or `-`, so `supabase db push` does not catch `git push`; braces expand), or,
+     for a script prefix, the script's file name in any word (normalized, brace and glob aware).
+     Word boundaries keep `npm run db:aplicar-local` apart. Such a line is allowed only if every
+     command on it is on an allowlist of commands that never run the script, with no wrapper and
+     no output redirected to a file (a script written now would run on the next line, where the
+     name is gone):
+     `cat`, `head`, `tail`, `less`, `more`, `wc`, `diff`, `stat`, `file`, `ls`, `cd`, `echo`,
+     `nl`, `grep`/`egrep`/`fgrep`; `rg` without `--pre`; `find` without `-exec`, `-execdir`,
+     `-ok`, `-delete` or `-fprint`; `git status/log/show/diff/blame/grep` without global options,
+     `--ext-diff` or `--output`; `eslint`, `prettier` (also `--write`), `tsc`, `vitest` and
+     `jest`, directly or through `npx`/`bunx`/`pnpx` or `npm exec`/`pnpm exec` (they import the
+     project's files and tests, not the script as a program); `sed` when every `-e` or
+     `--expression` value and the first bare script are only `<range>p` (no `-i`, `-f`, `e` or
+     `w`); `awk` with an inline program and no option but `-v`, `-F`, `-W` (values skipped), and
+     no `system(`, `|` or `>` in the program. Anything else is refused because it is not on the
+     list, so a new wrapper or runner needs no rule of its own.
    - Names built at run time: while a prefix starting with npm, pnpm, yarn or bun is declared, a
-     `run` whose script word holds `$` or a backtick is refused (`npm run db:$X`); while one
-     starting with an interpreter is declared, so is an interpreter whose next word does
-     (`node $F`). Base64, `python -c` with subprocess and similar encodings are not chased.
+     package command or `run` script word holding `$` or a backtick is refused (`npm run db:$X`,
+     `yarn "$S"`, and also `npm run "$SCRIPT"`: the guard cannot know the value). Option values
+     are not script names (`npm --prefix "$DIR" test`). While a prefix starting with an
+     interpreter is declared, the interpreter's file word is refused when it is dynamic, unless it
+     cannot be the script: its last component is literal and is not the file name
+     (`node "$ROOT/scripts/check-pwa.mjs"`), it is a listing narrowed by patterns that cannot
+     match the file name (`$(git ls-files 'scripts/*.test.mjs')`, `ls`, `find -name`), or a
+     `for` variable over such patterns (`for f in scripts/*.test.mjs; do node --test "$f"`).
+     Inline code (`-e`, `-p`, `-c`) is not scanned for `$`: `import(` and `require(` of the
+     script are the text check's. Base64, `python -c` with subprocess and similar encodings are
+     not chased.
 3. **No bypass through the contract.** A declared Verification or E2E command that a read-only
    role may run as written (section 13) does not lift the rule: all the checks run after that
    exception is granted.

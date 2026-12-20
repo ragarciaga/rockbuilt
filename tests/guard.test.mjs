@@ -895,3 +895,60 @@ test('guard (1.8.0 review): a script or file name built at run time is refused w
   assert.equal(decide(bash('node scripts/build.mjs', IMPL), nodeOnly, NO_ENV).deny, false);
   assert.equal(decide(bash('node $F'), nodeOnly, NO_ENV).deny, false, 'main session');
 });
+
+// Second review of 1.8.0 (7619d38): the text fallback is an allowlist, braces expand, and the
+// run-time name rule leaves alone what cannot expand to the declared script.
+test('guard (1.8.0 re-review): a line naming an orchestrator-only command runs only allowlisted commands', () => {
+  const env = { ...fakeEnv(), orchestratorOnly: () => ['npm run db:aplicar', 'node scripts/db-aplicar.mjs'] };
+  const refused = [
+    'setsid node scripts/db-aplicar.mjs', 'flock /tmp/l npm run db:aplicar', 'strace -f node scripts/db-aplicar.mjs',
+    'taskset -c 0 npm run db:aplicar', 'ionice -c3 npm run db:aplicar', 'unbuffer npm run db:aplicar', 'watchexec -- npm run db:aplicar',
+    'npx c8 node scripts/db-aplicar.mjs', 'npx cross-env X=1 npm run db:aplicar', 'npx dotenv -- npm run db:aplicar',
+    'npx nodemon scripts/db-aplicar.mjs', 'npx concurrently "npm run db:aplicar"', 'npx vite-node scripts/db-aplicar.mjs',
+    'npx jiti scripts/db-aplicar.mjs', 'npx babel-node scripts/db-aplicar.mjs', 'npx esno scripts/db-aplicar.mjs',
+    'npx zx scripts/db-aplicar.mjs', 'yarn node scripts/db-aplicar.mjs',
+    // Braces expand before anything runs.
+    'npm run db:aplica{r,}', 'npm --silent run db:aplica{r,}', 'node scripts/db-aplic{a,}r.mjs', 'bun scripts/db-aplic{a,}r.mjs', 'node scripts/{db-aplicar,x}.mjs',
+    // sed, awk, rg, find and git only as plain reads.
+    "sed -n -e 1p -e '1e node scripts/db-aplicar.mjs' x", "sed -n 1p --expression='w out' scripts/db-aplicar.mjs", 'sed -n -f prog.sed scripts/db-aplicar.mjs',
+    'awk -v x=1 \'BEGIN{system("npm run db:aplicar")}\'', 'awk -f prog.awk scripts/db-aplicar.mjs', "awk -e 'BEGIN{}' scripts/db-aplicar.mjs",
+    'awk \'BEGIN{"npm run db:aplicar" | getline x}\'', 'rg --pre node db scripts/db-aplicar.mjs', 'find scripts -name db-aplicar.mjs -exec node {} ;',
+    'git -c core.pager=sh log scripts/db-aplicar.mjs',
+    // A script written now could run on the next line.
+    'echo "npm run db:aplicar" > run.sh', 'cat > run.sh <<EOF\nnode scripts/db-aplicar.mjs\nEOF',
+    // A script name built at run time stays refused.
+    'npm run "$SCRIPT"',
+  ];
+  for (const c of refused) assert.equal(decide(bash(c, IMPL), env, NO_ENV).deny, true, c);
+  const allowed = [
+    'rg -n main scripts/db-aplicar.mjs', "awk -F: -v n=3 'NR<n' scripts/db-aplicar.mjs", "sed -n -e 1,5p -e '/main/p' scripts/db-aplicar.mjs",
+    'npx prettier --write scripts/db-aplicar.mjs', 'npm exec eslint scripts/db-aplicar.mjs', 'npx jest scripts/db-aplicar.mjs', 'tsc --noEmit scripts/db-aplicar.mjs',
+    'find scripts -name db-aplicar.mjs', 'ls scripts/db-aplicar.mjs > /dev/null', 'grep -c db:aplicar package.json 2>/dev/null',
+  ];
+  for (const c of allowed) {
+    const r = decide(bash(c, IMPL), env, NO_ENV);
+    assert.equal(r.deny, false, `${c}: ${r.reason}`);
+  }
+});
+
+test('guard (1.8.0 re-review): run-time names that cannot be the declared script stay allowed', () => {
+  const env = { ...fakeEnv(), orchestratorOnly: () => ['npm run db:aplicar', 'node scripts/db-aplicar.mjs'] };
+  const allowed = [
+    'node "$ROOT/scripts/check-pwa.mjs"', 'npm --prefix "$DIR" test', 'pnpm --filter "$PKG" test', 'node -e "console.log(`$HOME`)"',
+    'for f in scripts/*.test.mjs; do node --test "$f"; done',
+    "node --test $(find scripts -name '*.test.mjs')", 'node --test `ls scripts/*.test.mjs`',
+  ];
+  for (const c of allowed) {
+    const r = decide(bash(c, IMPL), env, NO_ENV);
+    assert.equal(r.deny, false, `${c}: ${r.reason}`);
+  }
+  // git is not for write roles: a role the guard does not know sees only the everyone rules.
+  assert.equal(decide(bash("node --test $(git ls-files 'scripts/*.test.mjs')", 'some-new-role'), env, NO_ENV).deny, false);
+  assert.equal(decide(bash('node --test $(git ls-files scripts)', 'some-new-role'), env, NO_ENV).deny, true);
+  assert.equal(decide(bash('git diff scripts/db-aplicar.mjs > /dev/null', VER), env, NO_ENV).deny, false);
+  const refused = [
+    'node "$ROOT/scripts/db-aplicar.mjs"', 'node "$ROOT/scripts/db-*.mjs"', 'node $F', 'for f in scripts/*; do node "$f"; done',
+    'node --test $(git ls-files scripts)', 'node $(cat list.txt)', 'npm run "$SCRIPT"', 'npm --prefix "$DIR" run "$S"', 'yarn "$S"',
+  ];
+  for (const c of refused) assert.equal(decide(bash(c, IMPL), env, NO_ENV).deny, true, c);
+});

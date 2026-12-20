@@ -596,16 +596,17 @@ const GIT_WORD_RE = /(^|[^\w.-])(git|gh)(\.exe)?(?![\w./\\-])/i;
 
 // ---------- orchestrator-only commands (DESIGN 37) ----------
 
-// AGENTS.md `Orchestrator-only commands:` prefixes, as words. `path` marks a prefix that names a
-// script file (a word after the first has a / or a script extension).
+// AGENTS.md `Orchestrator-only commands:` prefixes, as words. `file` is the name of the script a
+// prefix runs (its first word after the first with a / or a script extension), or null.
 const isPathWord = (w) => /\//.test(w) || /\.(c|m)?[jt]sx?$|\.(py|sh|rb|pl)$/i.test(w);
 function prefixWords(prefixes) {
   return (prefixes || []).map((p) => {
     const words = splitCommands(String(p))[0] || [];
-    return { text: String(p).trim().replace(/\s+/g, ' '), words, path: words.slice(1).some(isPathWord) };
+    const pathWord = words.slice(1).find(isPathWord);
+    return { text: String(p).trim().replace(/\s+/g, ' '), words, path: Boolean(pathWord), file: pathWord ? normTok(pathWord).split('/').pop() : null };
   }).filter((p) => p.words.length);
 }
-// Interpreters that run a file named as an argument, and the package runners that start one.
+// Interpreters that run a file named as an argument, and the package tools and runners.
 const RUN_INTERPRETERS = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'python', 'python3', 'perl', 'ruby', 'source', '.']);
 const PKG_RUNNERS = new Set(['npx', 'bunx', 'pnpx']);
 const PKG_TOOLS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
@@ -614,6 +615,30 @@ function normTok(x) {
   let t = String(x).replace(/\\/g, '/');
   for (let k = 0; k < 10 && /\/\.\/|\/\//.test(t); k++) t = t.replace(/\/\.\//g, '/').replace(/\/{2,}/g, '/');
   return t.replace(/^(\.\/)+/, '');
+}
+// Brace expansion, as the shell does it before anything runs: `a{b,}c` -> abc, ac (at most 64).
+function expandBraces(w, n = 0) {
+  const i = w.indexOf('{');
+  if (i === -1 || n > 6) return [w];
+  const parts = [];
+  let d = 0;
+  let start = i + 1;
+  let j = i;
+  for (; j < w.length; j++) {
+    if (w[j] === '{') d++;
+    else if (w[j] === '}') { d--; if (d === 0) break; } else if (w[j] === ',' && d === 1) { parts.push(w.slice(start, j)); start = j + 1; }
+  }
+  if (j >= w.length) return [w];
+  if (!parts.length) return expandBraces(w.slice(j + 1), n + 1).map((r) => w.slice(0, j + 1) + r);
+  parts.push(w.slice(start, j));
+  const out = [];
+  for (const p of parts) {
+    for (const r of expandBraces(w.slice(0, i) + p + w.slice(j + 1), n + 1)) {
+      out.push(r);
+      if (out.length >= 64) return out;
+    }
+  }
+  return out;
 }
 // A word with glob characters matches when the shell could expand it to the wanted word.
 function globRe(g) {
@@ -632,19 +657,24 @@ function globRe(g) {
   return new RegExp(`^${re}$`);
 }
 function compMatch(a, b) {
-  if (a === b) return true;
-  if (!/[*?[]/.test(a)) return false;
-  try { return globRe(a).test(b); } catch { return true; }
+  return expandBraces(a).some((x) => {
+    if (x === b) return true;
+    if (!/[*?[]/.test(x)) return false;
+    try { return globRe(x).test(b); } catch { return true; }
+  });
 }
 // Path words match on their last components (`/abs/scripts/x.mjs`, `scripts/./x.mjs`), and on the
 // file name alone when the command is an interpreter (`cd scripts && node x.mjs`).
 function pathMatches(word, want, byName) {
-  const A = normTok(word).split('/').filter(Boolean);
   const B = normTok(want).split('/').filter(Boolean);
-  if (!A.length || !B.length) return false;
-  if (byName && compMatch(A[A.length - 1], B[B.length - 1])) return true;
-  if (A.length < B.length) return false;
-  return A.slice(A.length - B.length).every((x, i) => x === '**' || compMatch(x, B[i]));
+  if (!B.length) return false;
+  return expandBraces(normTok(word)).some((alt) => {
+    const A = normTok(alt).split('/').filter(Boolean);
+    if (!A.length) return false;
+    if (byName && compMatch(A[A.length - 1], B[B.length - 1])) return true;
+    if (A.length < B.length) return false;
+    return A.slice(A.length - B.length).every((x, i) => x === '**' || compMatch(x, B[i]));
+  });
 }
 function tokenMatches(word, want, i, interp) {
   if (i === 0) return commandName(word) === commandName(want);
@@ -659,82 +689,250 @@ function orchestratorOnlyPrefix(words, prefixes) {
   }
   return null;
 }
+
 // Text fallback for what the tokenizer cannot follow (`npm --silent run x`, `yarn x`, a here-string
-// or a pipe into a shell, `node -e` importing the script, a variable holding the name): the line
-// mentions the prefix, or its last word when that word is a name rather than a verb (it has :, /,
-// . or -). A line that only reads stays allowed. For a prefix that names a script file the line is
-// refused only when something on it can run a file (an interpreter, a runner starting one, inline
-// code, import( or require( ): eslint, prettier or tsc on the script are not running it.
-const MENTION_READERS = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'ls', 'wc', 'diff', 'find', 'stat', 'file', 'cd', 'echo', 'nl', 'less', 'more']);
+// or a pipe into a shell, `node -e` importing the script, a wrapper the guard does not know). When
+// the line mentions a prefix (its text, its last word when that is a name, or the file name of a
+// script prefix, brace and glob aware), every command on it must be on this allowlist of commands
+// that never run the script; anything else is refused, wrappers and runners included.
+const PLAIN_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'wc', 'diff', 'stat', 'file', 'ls', 'cd', 'echo', 'nl', 'grep', 'egrep', 'fgrep']);
+// They read or import the project's files and tests, not the script as a program.
+const CHECKERS = new Set(['eslint', 'prettier', 'tsc', 'vitest', 'jest']);
 const SED_PRINT = /^(\d+|\$|\/[^/]*\/)(,(\d+|\$|\/[^/]*\/|\+\d+))?p$/;
-function readsOnly(w) {
+const SED_FLAGS = new Set(['-n', '--quiet', '--silent', '-E', '-r', '--regexp-extended', '-s', '--separate', '-u', '--unbuffered', '-z', '--null-data', '--posix', '--debug', '--sandbox']);
+// sed only as a print: every -e/--expression value and the first bare script are `<range>p`.
+function sedPrintOnly(args) {
+  const scripts = [];
+  const files = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-e' || a === '--expression' || /^-[nErsuz]+e$/.test(a)) {
+      if (i + 1 >= args.length) return false;
+      scripts.push(args[++i]);
+    } else if (a.startsWith('--expression=')) scripts.push(a.slice('--expression='.length));
+    else if (/^-e./.test(a)) scripts.push(a.slice(2));
+    else if (SED_FLAGS.has(a) || /^-[nErsuz]+$/.test(a)) continue;
+    else if (a.startsWith('-')) return false; // -i, -f, --file, --in-place, anything unknown
+    else files.push(a);
+  }
+  if (!scripts.length) {
+    if (!files.length) return false;
+    scripts.push(files.shift());
+  }
+  return scripts.every((s) => s.split(/[;\n]/).every((x) => !x.trim() || SED_PRINT.test(x.trim())));
+}
+// awk only with an inline program that starts nothing: no -f/-e/--source/--exec or other options
+// beyond -v, -F and -W (their values skipped), and no system(, | or > in the program.
+function awkSafe(args) {
+  let prog = null;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-v' || a === '-F' || a === '-W') { i++; continue; }
+    if (/^-[vFW]./.test(a)) continue;
+    if (a === '--') { prog = args[i + 1] ?? null; break; }
+    if (a.startsWith('-')) return false;
+    prog = a;
+    break;
+  }
+  return prog !== null && !/system\s*\(|[|>]/.test(prog);
+}
+function nonRunner(w) {
   const name = commandName(w[0]);
   const args = w.slice(1);
-  if (MENTION_READERS.has(name)) return !(name === 'find' && args.some((x) => FIND_BAD.has(x.toLowerCase())));
+  if (PLAIN_READERS.has(name) || CHECKERS.has(name)) return true;
+  if (name === 'rg') return !args.some((a) => a === '--pre' || a.startsWith('--pre='));
+  if (name === 'find') return !args.some((a) => FIND_BAD.has(a.toLowerCase()));
   if (name === 'git') {
     const g = parseGit(w);
-    return ['grep', 'log', 'show', 'diff', 'blame', 'status'].includes(g.sub) && !g.globals.length;
+    if (g.globals.length || !['status', 'log', 'show', 'diff', 'blame', 'grep'].includes(g.sub)) return false;
+    return !g.args.some((a) => /^--(ext-diff|output|open-files-in-pager)/.test(a) || (g.sub === 'grep' && /^-[A-Za-z]*O/.test(a)));
   }
-  if (name === 'sed') {
-    // Only `sed -n '<range>p' file`: no -i, no e or w command, no script file.
-    if (!args.some((a) => a === '-n' || a === '--quiet' || a === '--silent')) return false;
-    if (args.some((a) => /^(-i|--in-place|-f|--file|-[a-z]*[if])/.test(a) && a !== '-n')) return false;
-    const script = args.filter((a) => !a.startsWith('-'))[0] || '';
-    return script.split(';').every((x) => SED_PRINT.test(x.trim()));
+  if (PKG_RUNNERS.has(name)) {
+    const t = args.find((a) => !a.startsWith('-'));
+    return Boolean(t) && CHECKERS.has(commandName(t));
   }
-  if (name === 'awk' || name === 'gawk') {
-    if (args.some((a) => a === '-f' || a.startsWith('--file'))) return false;
-    const prog = args.filter((a) => !a.startsWith('-'))[0] || '';
-    return !/system\s*\(|[|>]/.test(prog);
+  if (name === 'npm' || name === 'pnpm') {
+    const pos = args.filter((a) => !a.startsWith('-'));
+    return pos[0] === 'exec' && Boolean(pos[1]) && CHECKERS.has(commandName(pos[1]));
   }
+  if (name === 'sed') return sedPrintOnly(args);
+  if (name === 'awk' || name === 'gawk') return awkSafe(args);
   return false;
 }
-function lineSegments(src) {
-  return splitCommands(src).map((raw) => unwrap(parseSegment(raw).words));
-}
-function onlyReads(src) {
-  return lineSegments(src).every((u) => u.inner === undefined && !u.wrappers.length && (!u.words.length || readsOnly(u.words)));
-}
-const INLINE_CODE = /^(-e|--eval|-pe|-ne)$/;
-function runsAFile(src) {
-  if (/\b(import|require)\s*\(/.test(src)) return true;
-  for (const u of lineSegments(src)) {
-    if (u.inner !== undefined) return true;
-    if (!u.words.length) continue;
-    const name = commandName(u.words[0]);
-    const rest = u.words.slice(1).filter((x) => x !== '--' && !x.startsWith('-'));
-    if (RUN_INTERPRETERS.has(name)) return true;
-    // sed (e command), awk (system) and find (-exec) can start a program themselves.
-    if (['sed', 'awk', 'gawk', 'find'].includes(name) && !readsOnly(u.words)) return true;
-    if (PKG_RUNNERS.has(name) && rest[0] && RUN_INTERPRETERS.has(commandName(rest[0]))) return true;
-    if (PKG_TOOLS.has(name) && ['exec', 'dlx', 'x'].includes(rest[0]) && rest[1] && RUN_INTERPRETERS.has(commandName(rest[1]))) return true;
-    if (!readsOnly(u.words) && u.words.slice(1).some((x) => INLINE_CODE.test(x))) return true;
+// Every command on the line is on the allowlist, with no wrapper and no output to a file (a script
+// written now could run on the next line, where the guard no longer sees the name).
+function onlyNonRunners(src) {
+  for (const raw of splitCommands(src)) {
+    const seg = parseSegment(raw);
+    if (seg.redirects.some((r) => r.output && !isDevNull(r.target))) return false;
+    if (!seg.words.length) continue;
+    const u = unwrap(seg.words);
+    if (u.inner !== undefined || u.wrappers.length) return false;
+    if (u.words.length && !nonRunner(u.words)) return false;
   }
-  return false;
+  return true;
+}
+function lineWords(src, depth = 0) {
+  const out = [];
+  for (const raw of splitCommands(src)) {
+    out.push(...raw);
+    if (raw.heredoc && depth < 3) out.push(...lineWords(raw.heredoc, depth + 1));
+  }
+  return out;
 }
 const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordIn = (flat, w) => new RegExp(`(^|[^\\w:.-])${escapeRe(w)}(?![\\w:.-])`).test(flat);
-function mentionedPrefix(src, prefixes) {
-  const flat = normTok(src.replace(/['"\\]/g, '').replace(/\s+/g, ' '));
-  for (const p of prefixes) {
-    const last = normTok(p.words[p.words.length - 1]);
-    const named = wordIn(flat, p.text) || (p.words.length > 1 && /[:/.-]/.test(last) && wordIn(flat, last))
-      || (p.path && wordIn(flat, last.split('/').pop()));
-    if (!named) continue;
-    if (p.path ? runsAFile(src) : !onlyReads(src)) return p.text;
+function mentions(p, flat, words) {
+  if (wordIn(flat, p.text)) return true;
+  const last = normTok(p.words[p.words.length - 1]);
+  if (p.words.length > 1 && /[:/.-]/.test(last)) {
+    if (wordIn(flat, last)) return true;
+    // A script name is never a file, so only braces expand it (`db:aplica{r,}`), not globs.
+    if (words.some((w) => /\{/.test(w) && expandBraces(normTok(w)).includes(last))) return true;
   }
+  if (p.file) {
+    if (wordIn(flat, p.file)) return true;
+    if (words.some((w) => expandBraces(normTok(w)).some((x) => compMatch(x.split('/').pop(), p.file)))) return true;
+  }
+  return false;
+}
+function mentionedPrefix(src, prefixes) {
+  if (!prefixes.length) return null;
+  const flat = normTok(src.replace(/['"\\]/g, '').replace(/\s+/g, ' '));
+  const words = lineWords(src);
+  for (const p of prefixes) if (mentions(p, flat, words) && !onlyNonRunners(src)) return p.text;
   return null;
 }
-// A script or file name built at run time (`npm run db:$X`, `node $F`) cannot be compared: while a
-// prefix of that kind is declared, the guard refuses it.
-const OPT = String.raw`(?:\s+-{1,2}[\w-]+(?:=\S*)?)*`;
-const DYN_SCRIPT = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:npm|pnpm|yarn|bun)${OPT}(?:\s+(?:run|run-script))?${OPT}\s+["']?[^\s;&|]*[$\x60]`);
-const DYN_FILE = new RegExp(String.raw`(?:^|[\s;&|(\x60])(?:node|nodejs|bun|deno|tsx|ts-node|python3?|perl|ruby)${OPT}\s+["']?[^\s;&|]*[$\x60]`);
+
+// A script or file name built at run time (`npm run db:$X`, `node $F`) cannot be compared by text.
+// Raw words keep quotes and whole `$( )` / backtick substitutions; substitutions are scanned too.
+function rawCommands(src, out = [], depth = 0) {
+  let words = [];
+  let w = '';
+  const push = () => { if (w) words.push(w); w = ''; };
+  const end = () => { push(); if (words.length) out.push(words); words = []; };
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "'") {
+      const e = src.indexOf("'", i + 1);
+      const s = e === -1 ? src.length : e;
+      w += src.slice(i, s + 1);
+      i = s + 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') j += src[j] === '\\' ? 2 : 1;
+      w += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '\\') {
+      w += src.slice(i, i + 2);
+      i += 2;
+    } else if (c === '`' || (c === '$' && src[i + 1] === '(')) {
+      let j;
+      let inner;
+      if (c === '`') {
+        j = src.indexOf('`', i + 1);
+        if (j === -1) j = src.length;
+        inner = src.slice(i + 1, j);
+      } else {
+        let d = 0;
+        for (j = i + 1; j < src.length; j++) {
+          if (src[j] === '(') d++;
+          else if (src[j] === ')' && --d === 0) break;
+        }
+        inner = src.slice(i + 2, j);
+      }
+      w += src.slice(i, j + 1);
+      i = j + 1;
+      if (depth < 4) rawCommands(inner, out, depth + 1);
+    } else if (c === ' ' || c === '\t') { push(); i++; } else if (';&|\n()'.includes(c)) { end(); i++; } else { w += c; i++; }
+  }
+  end();
+  return out;
+}
+const unquote = (w) => String(w).replace(/["']/g, '');
+const isDyn = (w) => /[$`]/.test(unquote(w));
+const LEAD_WORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '!']);
+// Index of the command word: past keywords, assignments and wrapper commands.
+function commandIndex(words) {
+  let k = 0;
+  while (k < words.length && (LEAD_WORDS.has(words[k]) || /^[A-Za-z_]\w*=/.test(words[k]) || PREFIX_COMMANDS.has(commandName(unquote(words[k]))))) k++;
+  return k;
+}
+// A literal pattern cannot name the script: its last component has a dot or a glob and cannot
+// expand to the file name (`scripts/*.test.mjs` never is db-aplicar.mjs; `scripts` may hold it).
+const cannotName = (pat, file) => {
+  const lc = normTok(unquote(pat)).split('/').pop();
+  return Boolean(lc) && !isDyn(pat) && /[.*?[]/.test(lc) && !compMatch(lc, file);
+};
+function dynFileSafe(word, file, loops) {
+  const d = unquote(word);
+  if (!file) return false;
+  const sub = d.match(/^\$\((.*)\)$/s) || d.match(/^`(.*)`$/s);
+  if (sub) {
+    // Only a listing narrowed by patterns: git ls-files <pats>, ls <pats>, find ... -name <pat>.
+    const t = (splitCommands(sub[1])[0] || []).map(unquote);
+    const cmd = commandName(t[0]);
+    let pats = [];
+    if (cmd === 'git' && t[1] === 'ls-files') pats = t.slice(2).filter((a) => !a.startsWith('-'));
+    else if (cmd === 'ls') pats = t.slice(1).filter((a) => !a.startsWith('-'));
+    else if (cmd === 'find') pats = t.flatMap((a, k) => (/^-i?name$/.test(a) && t[k + 1] ? [t[k + 1]] : []));
+    return pats.length > 0 && pats.every((x) => cannotName(x, file));
+  }
+  const lc = d.split('/').pop();
+  if (lc && !/[$`]/.test(lc)) return !compMatch(lc, file);
+  const v = d.match(/^\$\{?(\w+)\}?$/);
+  if (v && loops.has(v[1])) return loops.get(v[1]).length > 0 && loops.get(v[1]).every((x) => cannotName(x, file));
+  return false;
+}
+const INLINE_CODE_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c', '-pe', '-ne', '-E']);
+const INTERP_VALUE_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--input-type', '--cpu-prof-dir']);
+const PKG_VALUE_FLAGS = new Set(['--prefix', '-C', '--dir', '--cwd', '--workspace', '-w', '--filter', '-F', '--cache', '--userconfig']);
 function dynamicPrefix(src, prefixes) {
-  for (const p of prefixes) {
-    const first = commandName(p.words[0]);
-    if (PKG_TOOLS.has(first) && DYN_SCRIPT.test(src)) return p.text;
-    if (RUN_INTERPRETERS.has(first) && DYN_FILE.test(src)) return p.text;
+  const pkg = prefixes.find((p) => PKG_TOOLS.has(commandName(p.words[0])));
+  const interp = prefixes.find((p) => RUN_INTERPRETERS.has(commandName(p.words[0])));
+  if (!pkg && !interp) return null;
+  const cmds = rawCommands(src);
+  const loops = new Map();
+  for (const w of cmds) if (w[0] === 'for' && w[2] === 'in') loops.set(w[1], w.slice(3));
+  for (const words of cmds) {
+    const k = commandIndex(words);
+    if (k >= words.length) continue;
+    const name = commandName(unquote(words[k]));
+    // The next word that is not an option (skipping the values of options that take one).
+    const nextArg = (from, valueFlags) => {
+      for (let i = from; i < words.length; i++) {
+        const a = unquote(words[i]);
+        if (a === '--') continue;
+        if (a.startsWith('-')) {
+          if (valueFlags.has(a)) i++;
+          continue;
+        }
+        return i;
+      }
+      return -1;
+    };
+    if (pkg && PKG_TOOLS.has(name)) {
+      const c = nextArg(k + 1, PKG_VALUE_FLAGS);
+      if (c !== -1) {
+        if (isDyn(words[c])) return pkg.text;
+        if (['run', 'run-script'].includes(unquote(words[c]))) {
+          const s = nextArg(c + 1, PKG_VALUE_FLAGS);
+          if (s !== -1 && isDyn(words[s])) return pkg.text;
+        }
+      }
+    }
+    if (interp && RUN_INTERPRETERS.has(name) && !['sh', 'bash', 'zsh', 'dash', 'ksh', 'source', '.'].includes(name)) {
+      let f = -1;
+      for (let i = k + 1; i < words.length; i++) {
+        const a = unquote(words[i]);
+        if (INLINE_CODE_FLAGS.has(a)) break; // inline code: import( and require( are the text check's
+        if (a.startsWith('-')) { if (INTERP_VALUE_FLAGS.has(a)) i++; continue; }
+        f = i;
+        break;
+      }
+      if (f !== -1 && isDyn(words[f]) && !dynFileSafe(words[f], interp.file, loops)) return interp.text;
+    }
   }
   return null;
 }
@@ -1201,7 +1399,7 @@ function checkCommandString(src, role, ctx, depth = 0) {
   // declared Verification command run as written: the contract never lifts this rule.
   if (depth === 0 && role) {
     const named = mentionedPrefix(src, ctx.orchestratorOnly());
-    if (named) return `${orchestratorOnlyReason(named)} (a line that mentions it may only read it: cat, grep, sed -n, git log)`;
+    if (named) return `${orchestratorOnlyReason(named)} (a line that names it may run only reads and checkers: cat, grep, sed -n, git log, eslint, tsc; no wrapper, no output to a file)`;
     const dyn = dynamicPrefix(src, ctx.orchestratorOnly());
     if (dyn) return `${orchestratorOnlyReason(dyn)} (a script or file name built from a variable or a substitution is refused while it is declared)`;
   }

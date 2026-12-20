@@ -11,8 +11,12 @@ Commands only the main session may run (DESIGN 37).
   `bash -c`, a subshell or `eval`, behind `FOO=1`, `env` or `xargs`, with extra spaces or more
   arguments (`-- --dry-run`), with the script path written another way (`./`, `//`, a glob,
   `cd scripts && node db-aplicar.mjs`), or with the script name in a variable (`npm run db:$X`).
-  Reads stay allowed (`grep -n db:aplicar package.json`, `sed -n 1,80p scripts/db-aplicar.mjs`),
-  and so do linters on the script (`npx eslint scripts/db-aplicar.mjs`). A declared Verification
+  A line that names the command runs only commands on an allowlist that never run it: reads
+  (`grep -n db:aplicar package.json`, `sed -n 1,80p scripts/db-aplicar.mjs`) and checkers
+  (`npx eslint scripts/db-aplicar.mjs`, `tsc`, `vitest`) stay allowed, and any wrapper or runner
+  (`setsid`, `npx cross-env`, `yarn node`) is refused. Braces expand (`npm run db:aplica{r,}`).
+  Run-time names that cannot be the script stay allowed (`node "$ROOT/scripts/check-pwa.mjs"`,
+  `node --test $(git ls-files 'scripts/*.test.mjs')`); `npm run "$SCRIPT"` is refused. A declared Verification
   command does not lift the rule. The main session is never affected. It names commands, not the
   credential: a write role that rewires the command (a new package script) is not caught
   (DESIGN 37.5).
