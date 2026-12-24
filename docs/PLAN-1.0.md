@@ -8,7 +8,7 @@ curso, y al terminar marca lo hecho y agrega una línea en la bitácora del fina
 trivial, menos interrupciones al dueño, specs que no dejen huecos, y el ciclo completo solo donde
 están los defectos graves. Si algo queda mal, se ajusta con la regla de retroceso (sección 3).
 
-**Estado.** Versión en `main`: 1.5.3. Fase en curso: **7 (despliegue y medición)**. Ver la tabla de fases.
+**Estado.** Versión en `main`: 1.8.0. Fase en curso: **7 (despliegue y medición)**. Ver la tabla de fases.
 
 ## Cómo arrancar una sesión nueva
 
@@ -134,8 +134,8 @@ y #52, PRs #26 y #46).
 | 4. Menos devoluciones y contexto | 1.3.0 | Bloque F | Hecha |
 | 5. Trabajo complejo | 1.4.0 | Bloque G | Hecha (PR #87, release v1.4.0) |
 | 6. Seguridad anti hackeo | 1.5.0 | Bloque H | Hecha (PR #88, release v1.5.0) |
-| 7. Despliegue y medición | sin versión | Actualizar proyectos, medir dos semanas, retro | En curso |
-| 8. Tracker en vivo | 1.6.0 | Bloque I (después de medir 1.0 a 1.5) | Pendiente |
+| 7. Despliegue y medición | sin versión | Actualizar proyectos vivos, medir dos semanas, retro | En curso (falta signal-engine) |
+| 8. Tracker en vivo | por definir | Bloque I (después de medir 1.0 a 1.5) | Pendiente |
 
 Nota de orden: la fase 4 (informes en archivo) es la que más tokens ahorra por sesión. Si el
 costo pesa más que las interrupciones, puede subir al segundo lugar sin romper nada.
@@ -296,17 +296,25 @@ Bloque H, `/rb-attack` (modelo: lo que se hizo en Maysa Chart):
 
 ### Fase 7. Despliegue y medición
 
-- [ ] 7.1 Actualizar Doorcas, signal-engine, 2brain, maysa y 3d_brain (salta desde 0.9.0).
-- [ ] 7.2 Quitar las "reglas de velocidad" del CLAUDE.md de Doorcas, ya cubiertas por el harness.
-- [ ] 7.3 Medir dos semanas contra la línea base de la fase 0. Primera medición, parcial, el
-      2026-12-09: `evals/results/2026-12-09-field-1.5.md`; segunda, el 2026-12-24:
-      `evals/results/2026-12-24-field-1.x.md` (solo application-scoring-engine, en 1.7.0, tiene
-      datos de dos ventanas comparables; 2brain-logic está en 1.5.1 sin merges). Se cierra cuando
-      los cuatro proyectos restantes lleven dos semanas en 1.x.
-- [ ] 7.4 `/rb-retro` y ajustes con la regla de retroceso. Primera retro, parcial, en el mismo
-      archivo: ninguna tasa supera su línea base y no hay cambios al harness; se repite con 7.3.
+Alcance (decisión de Andrés, 2026-12-24): los proyectos vivos son bfa-signal-engine y
+application-scoring-engine. 2brain-logic se actualiza más adelante, solo si necesita cambios.
+Doorcas, maysa-shop-ops y 3d_brain no se actualizan.
 
-### Fase 8. Tracker en vivo (1.6.0)
+- [ ] 7.1 Actualizar los proyectos vivos. application-scoring-engine nació en 1.5.1 y va en 1.7.0;
+      2brain-logic quedó en 1.5.1 el 2026-11-25. Falta bfa-signal-engine (sigue en 0.14.0).
+- [x] 7.2 Cancelado: Doorcas no se actualiza (decisión del 2026-12-24).
+- [x] 7.3 Medir dos semanas contra la línea base de la fase 0. Cerrado por decisión de alcance con
+      un solo proyecto, application-scoring-engine: dos ventanas comparables no seguidas (A, 1 al 9
+      de diciembre, 9 días; B2, 16 al 21, 6 días; entre ellas B1, no comparable porque el gate no
+      corrió) en `evals/results/2026-12-24-field-1.x.md`, más `evals/results/2026-12-09-field-1.5.md`.
+- [x] 7.4 `/rb-retro` y ajustes con la regla de retroceso. Con esos datos la regla no se activa:
+      devoluciones y auditorías dentro o debajo de la línea base en A y B2; una reversión (#525) en
+      B2, sobre la línea base de 0, pero en una sola ventana; bugs escapados sin poder leerse. Es
+      evidencia débil (un proyecto, ventanas no seguidas, una métrica ilegible); sin cambios al
+      harness. Mejoras anotadas en el retro del mismo archivo.
+- [ ] 7.5 Medir bfa-signal-engine contra su propia línea base cuando lleve dos semanas en 1.x.
+
+### Fase 8. Tracker en vivo (versión por definir)
 
 Bloque I, página privada en claude.ai para seguir el proyecto desde el celular (modelo: el tracker
 de trail-blazer-flow v3.8.0). Va después de medir 1.0 a 1.5, porque se alimenta del estado en JSON
@@ -493,4 +501,12 @@ de trail-blazer-flow v3.8.0). Va después de medir 1.0 a 1.5, porque se alimenta
   son merges con `--human-approved` sin nada que aprobar (11 de 18 tareas y 12 de contabilidad).
   Una reversión (#525). Los bugs no registran "Introduced by", así que los bugs escapados leen 0
   sin serlo. Sin cambios al harness; posibles mejoras anotadas en el retro del archivo.
+- 2026-12-24: Andrés define el alcance de la fase 7: solo cuentan los proyectos vivos,
+  bfa-signal-engine y application-scoring-engine; 2brain-logic más adelante si necesita cambios;
+  Doorcas, maysa y 3d_brain no se actualizan. Con eso 7.2 se cancela y 7.3 y 7.4 se cierran con
+  application-scoring-engine (dos ventanas comparables, sin activar la regla de retroceso). Queda
+  7.1 para signal-engine (sigue en 0.14.0) y 7.5, su medición dos semanas después. La fila de la
+  fase 8 decía 1.6.0, versión que ya usó el alcance de la CI; queda "por definir". Esta decisión
+  reemplaza la conclusión del archivo del 2026-12-24, que dejaba 7.3 y 7.4 abiertos hasta que
+  cuatro proyectos pasaran a 1.x.
 
