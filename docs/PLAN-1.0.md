@@ -299,7 +299,8 @@ Bloque H, `/rb-attack` (modelo: lo que se hizo en Maysa Chart):
 - [ ] 7.1 Actualizar Doorcas, signal-engine, 2brain, maysa y 3d_brain (salta desde 0.9.0).
 - [ ] 7.2 Quitar las "reglas de velocidad" del CLAUDE.md de Doorcas, ya cubiertas por el harness.
 - [ ] 7.3 Medir dos semanas contra la línea base de la fase 0. Primera medición, parcial, el
-      2026-12-09: `evals/results/2026-12-09-field-1.5.md` (solo 2brain-logic y
+      2026-12-09: `evals/results/2026-12-09-field-1.5.md`; segunda, el 2026-12-24:
+      `evals/results/2026-12-24-field-1.x.md` (solo 2brain-logic y
       application-scoring-engine están en 1.5.x y ninguno tiene dos semanas de datos). Se cierra
       cuando los cuatro proyectos restantes lleven dos semanas en 1.5.x.
 - [ ] 7.4 `/rb-retro` y ajustes con la regla de retroceso. Primera retro, parcial, en el mismo
@@ -480,3 +481,15 @@ de trail-blazer-flow v3.8.0). Va después de medir 1.0 a 1.5, porque se alimenta
   vez por funcionalidad, sin corrida en `main` tras el merge, plan de E2E dentro de `rockbuilt-ci`,
   Playwright sin apt cuando no hace falta, y runner propio opcional (`RB_RUNS_ON`, `runner/`,
   `docs/RUNNER.md`). Medición: 285 corridas; unas 65 % de los minutos no habrían corrido.
+- 2026-12-24: segunda medición de 7.3 y 7.4 (`evals/results/2026-12-24-field-1.x.md`); siguen
+  abiertos porque Doorcas, signal-engine y maysa siguen en 0.14.0 y 3d_brain en 0.9.0, y
+  2brain-logic no tuvo merges desde el 2026-11-25. Solo application-scoring-engine (1.7.0) tiene
+  datos, en tres ventanas: A (1 al 9 de diciembre), B1 (10 al 16, Actions pausado: 106 de 113
+  merges por fuera del gate, no comparable) y B2 (16 al 21, `CI: local`, 1 de 71 por fuera).
+  Nivel 2 con devolución 34% y luego 56%, nivel 3 72% y luego 50%, ambos dentro o debajo de la
+  línea base; nivel 3 bajó de 54% a 25% de los PRs con nivel; el auditor devolvió 8% de los de nivel
+  2 en B2 (umbral 10%). Regla de retroceso: no se activa. Intervenciones 5,8 al día en B2, casi
+  todas merges con `--human-approved` sin nada que aprobar (11 de 18 tareas y 12 de contabilidad).
+  Una reversión (#525). Los bugs no registran "Introduced by", así que los bugs escapados leen 0
+  sin serlo. Sin cambios al harness; posibles mejoras anotadas en el retro del archivo.
+
